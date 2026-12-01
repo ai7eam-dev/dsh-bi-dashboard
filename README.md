@@ -41,6 +41,7 @@ npm test          # 22 个用例
 
 - [`docs/DETAIL.md`](docs/DETAIL.md) — 用法、数据源、边界、常见问题（插件详情页展示的就是它）
 - [`docs/DESIGN.md`](docs/DESIGN.md) — 架构、关键决策、数据模型、后续路线
+- [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — M1 验收记录：每条断言对应什么证据、怎么复现，以及还没覆盖的部分
 
 ## 目录
 
