@@ -120,8 +120,8 @@ export const HELP = {
     {
       kind: 'http',
       when: '有一个稳定的 JSON/CSV 接口，能直接 GET 到数据',
-      config: { url: 'http(s) 地址', rowsPath: '从 JSON 里取数组的点路径，如 data.items', headers: '可选请求头' },
-      note: '默认不访问私网/回环地址。',
+      config: { url: 'http(s) 地址', rowsPath: '从 JSON 里取数组的点路径，如 data.items', headers: '可选请求头', allowPrivate: '读本机/内网服务时设为 true' },
+      note: '默认拒绝回环、内网与链路本地地址；确实要读本机服务时在 config 里加 allowPrivate: true。',
     },
     {
       kind: 'script',

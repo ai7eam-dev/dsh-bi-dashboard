@@ -4,8 +4,11 @@
     - id: bi-dashboard
       name: dsh-bi-dashboard
       config:
-        # Directory allowlist for `file` data sources and collector scripts.
-        # Relative entries resolve against the session workspace; absolute entries are taken as-is.
+        # Directory allowlist for `file` / `sqlite` data sources and collector scripts.
+        # An EMPTY list means "no extra restriction" — any path the user can read is
+        # allowed, which matches what the agent can already do through the harness.
+        # Fill it in to turn that into a hard boundary: only the session workspace and
+        # these roots are then reachable.
         allowRoots: []
         # A collector script may run only when its data source explicitly opts in.
         allowScriptSources: true

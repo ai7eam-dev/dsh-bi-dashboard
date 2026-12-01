@@ -5,6 +5,8 @@ import { parseDelimited, rowsFromMatrix, rowsFromText, detectFormat } from '../s
 import { nextDaily, computeNextRun } from '../src/refresh.js'
 import { pickPath } from '../src/datasource/http.js'
 import { normalizeDefinition } from '../src/datasource/index.js'
+import { isPrivateHost } from '../src/datasource/http.js'
+import { resolveAllowedPath } from '../src/paths.js'
 
 test('csv parser handles quotes, separators and CRLF', () => {
   const text = 'name,price,note\r\n"ACME, Inc",1.5,"say ""hi"""\r\nB,2,\r\n'
@@ -143,4 +145,31 @@ test('data-source definitions are normalised and rejected loudly', () => {
   assert.equal(ok.ok, true)
   assert.equal(ok.source.retention.days, 30)
   assert.equal(ok.source.limits.maxRows, 200_000)
+})
+
+test('an empty allowRoots allows any local path; a list makes it a hard boundary', () => {
+  const workspace = 'C:/work'
+  const open = resolveAllowedPath('D:/data/prices.csv', { workspace, allowRoots: [] })
+  assert.equal(open.ok, true, 'the default must not block the user own files')
+  assert.match(open.path, /prices\.csv$/)
+
+  const relative = resolveAllowedPath('data/x.csv', { workspace, allowRoots: [] })
+  assert.equal(relative.ok, true)
+  assert.match(relative.path.replace(/\\/g, '/'), /work/)
+
+  const restricted = resolveAllowedPath('D:/data/prices.csv', { workspace, allowRoots: ['C:/work'] })
+  assert.equal(restricted.ok, false)
+  assert.match(restricted.reason, /allowRoots/)
+
+  const inside = resolveAllowedPath('C:/work/data/x.csv', { workspace, allowRoots: ['C:/work'] })
+  assert.equal(inside.ok, true)
+})
+
+test('private and loopback hosts are recognised for the http guard', () => {
+  for (const host of ['localhost', '127.0.0.1', '10.1.2.3', '192.168.1.5', '172.20.0.1', '169.254.1.1', '::1', 'fd00::1', 'fe80::1']) {
+    assert.equal(isPrivateHost(host), true, host)
+  }
+  for (const host of ['example.com', '8.8.8.8', 'api.deepseek.com', '172.32.0.1']) {
+    assert.equal(isPrivateHost(host), false, host)
+  }
 })

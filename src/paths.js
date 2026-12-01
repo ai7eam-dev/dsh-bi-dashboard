@@ -33,26 +33,35 @@ export function isInside(root, target) {
 
 /**
  * Resolve a user-supplied path and check it against the allowlist.
- * Relative paths resolve against the workspace root; the workspace and every
- * configured root are allowed, everything else is refused.
+ *
+ * Relative paths always resolve against the workspace. An **empty** `allowRoots`
+ * means no restriction beyond the user's own access — the harness already lets
+ * the agent read these files, so refusing them here would only break the
+ * feature. A non-empty list turns the check into a hard boundary: everything
+ * outside the workspace and those roots is refused.
+ *
  * @param {string} input Path as written by the agent.
  * @param {{ workspace: string, allowRoots: string[] }} roots Allowlist.
  * @returns {{ ok: true, path: string } | { ok: false, reason: string }}
  */
 export function resolveAllowedPath(input, roots) {
   if (typeof input !== 'string' || input.trim() === '') return { ok: false, reason: 'path is required' }
-  const candidates = []
-  if (isAbsolute(input)) candidates.push(resolve(input))
+  const allowRoots = Array.isArray(roots.allowRoots) ? roots.allowRoots.filter(Boolean) : []
+  const paths = []
+  if (isAbsolute(input)) paths.push(resolve(input))
   else {
-    if (roots.workspace) candidates.push(resolve(roots.workspace, input))
-    for (const root of roots.allowRoots) candidates.push(resolve(root, input))
+    if (roots.workspace) paths.push(resolve(roots.workspace, input))
+    for (const root of allowRoots) paths.push(resolve(root, input))
   }
-  const allowed = [roots.workspace, ...roots.allowRoots].filter(Boolean).map((r) => resolve(r))
-  for (const candidate of candidates) {
-    if (allowed.some((root) => isInside(root, candidate))) return { ok: true, path: candidate }
-  }
+  if (paths.length === 0) return { ok: false, reason: 'a relative path needs a workspace to resolve against' }
+  const target = paths[0]
+
+  if (allowRoots.length === 0) return { ok: true, path: target }
+
+  const allowed = [roots.workspace, ...allowRoots].filter(Boolean).map((root) => resolve(root))
+  if (allowed.some((root) => isInside(root, target))) return { ok: true, path: target }
   return {
     ok: false,
-    reason: `path escapes the allowed roots (${allowed.join(', ') || 'none configured'}); add its directory to allowRoots or point at a file inside the workspace`,
+    reason: `path escapes the allowed roots (${allowed.join(', ')}); add its directory to allowRoots, or clear the list to allow any local path`,
   }
 }
