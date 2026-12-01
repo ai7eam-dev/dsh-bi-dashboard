@@ -19,6 +19,9 @@ const t = (key, options) => format(dictionary[key] ?? key, options)
 
 function viewFor(name) {
   if (name === 'empty') return { version: 1, focus: null, dashboards: [], generatedAt: Date.now() }
+  if (name === 'board2' && live.dashboards[1] !== undefined) {
+    return { ...live, dashboards: [live.dashboards[1], ...live.dashboards.filter((_, index) => index !== 1)] }
+  }
   if (name === 'multi') {
     const base = live.dashboards[0]
     const extra = ['内存合约价', '现货成交量', '厂商份额', '交期指数', '渠道库存'].map((title, index) => ({

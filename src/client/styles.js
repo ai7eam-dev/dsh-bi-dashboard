@@ -43,6 +43,8 @@ export const CSS = `
 .bid-dot[data-state="error"] { background:#ef4444; }
 
 .bid-canvas { width:100%; min-width:0; }
+.bid-canvas-wrap { position:relative; width:100%; min-width:0; }
+.bid-donut-total { position:absolute; transform:translate(-50%,-50%); font-size:15px; font-weight:600; letter-spacing:-.01em; font-variant-numeric:tabular-nums; color:var(--dsw-alias-label-primary,#0f172a); pointer-events:none; }
 .bid-empty { display:flex; align-items:center; justify-content:center; min-height:120px; padding:16px; font-size:12px; color:var(--dsw-alias-label-tertiary,#94a3b8); text-align:center; border:1px dashed var(--dsw-alias-border-l3,rgba(15,23,42,.12)); border-radius:9px; }
 
 /* Table: sticky header, tabular numerals, right-aligned measures. */

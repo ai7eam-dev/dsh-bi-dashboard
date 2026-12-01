@@ -169,36 +169,61 @@ function multiSeries(rows, dimensions, metrics, type, theme, horizontal = false)
   return option
 }
 
-function pieOption(rows, dimension, metric, theme, donut) {
+/** Donut geometry, shared by the chart option and the centre overlay. */
+export function donutGeometry(layout) {
+  const wide = (layout?.w ?? 6) >= 8
+  return {
+    wide,
+    center: wide ? ['34%', '52%'] : ['50%', '42%'],
+    radius: wide ? ['40%', '64%'] : ['32%', '52%'],
+  }
+}
+
+function pieOption(rows, dimension, metric, theme, donut, wide) {
   const option = baseOption(theme)
   option.tooltip = {
     ...option.tooltip,
     trigger: 'item',
     formatter: (params) => `${params.marker}${params.name}  ${formatNumber(params.value, theme.locale)} (${params.percent}%)`,
   }
-  option.legend = {
-    ...option.legend,
-    show: true,
-    orient: 'vertical',
-    right: 0,
-    top: 'middle',
-    itemGap: 10,
-    formatter: (name) => name.length > 14 ? `${name.slice(0, 13)}…` : name,
-  }
+  // A four-column card is too narrow for a right-hand legend: it lands on the
+  // ring. Narrow cards get a bottom legend and a smaller radius instead.
+  option.legend = wide
+    ? {
+        ...option.legend,
+        show: true,
+        orient: 'vertical',
+        right: 4,
+        top: 'middle',
+        itemGap: 10,
+        formatter: (name) => (name.length > 12 ? `${name.slice(0, 11)}…` : name),
+      }
+    : {
+        ...option.legend,
+        show: true,
+        orient: 'horizontal',
+        left: 'center',
+        bottom: 0,
+        itemGap: 12,
+        formatter: (name) => (name.length > 8 ? `${name.slice(0, 7)}…` : name),
+      }
   option.grid = undefined
+  const geometry = donutGeometry({ w: wide ? 8 : 4 })
+  const center = geometry.center
+  const radius = donut ? geometry.radius : (wide ? ['0%', '62%'] : ['0%', '52%'])
   option.series = [{
     type: 'pie',
-    radius: donut ? ['42%', '68%'] : ['0%', '66%'],
-    center: ['38%', '52%'],
+    radius,
+    center,
     data: rows.map((row) => ({ name: String(row[dimension] ?? ''), value: row[metric] })),
-    label: { show: donut, position: 'center', formatter: () => metricLabel(metric, theme.locale) },
+    label: { show: false },
     labelLine: { show: false },
     emphasis: { scaleSize: 4 },
     itemStyle: { borderColor: theme.bg, borderWidth: 2 },
   }]
   if (donut) {
-    option.series[0].label = { show: false }
-    option.graphic = undefined
+    // The hole is the natural place for the total; the React overlay draws it so
+    // the number uses the same font stack as the rest of the card.
   }
   return option
 }
@@ -206,18 +231,16 @@ function pieOption(rows, dimension, metric, theme, donut) {
 function scatterOption(rows, metrics, theme) {
   const option = baseOption(theme)
   const [xMetric, yMetric] = metrics
-  option.grid = { left: 8, right: 16, top: 20, bottom: 8, containLabel: true }
+  // In a four-column card there is no room for rotated axis names: the title
+  // already says what is plotted, and the tooltip repeats it on hover.
+  option.grid = { left: 8, right: 16, top: 24, bottom: 8, containLabel: true }
   option.xAxis = {
     type: 'value',
-    name: metricLabel(xMetric, theme.locale),
-    nameTextStyle: { color: theme.muted, fontSize: FONT },
     ...axisCommon(theme),
     axisLabel: { ...axisCommon(theme).axisLabel, formatter: (v) => formatNumber(v, theme.locale) },
   }
   option.yAxis = {
     type: 'value',
-    name: metricLabel(yMetric, theme.locale),
-    nameTextStyle: { color: theme.muted, fontSize: FONT },
     ...axisCommon(theme),
     axisLabel: { ...axisCommon(theme).axisLabel, formatter: (v) => formatNumber(v, theme.locale) },
   }
@@ -248,6 +271,7 @@ export function buildOption(card, theme) {
   const dimensions = Array.isArray(data.dimensions) ? data.dimensions : []
   const metrics = Array.isArray(data.metrics) ? data.metrics : []
   const dimension = dimensions[0]
+  const wide = (card.layout?.w ?? 6) >= 8
 
   switch (card.viz) {
     case 'line':
@@ -258,9 +282,9 @@ export function buildOption(card, theme) {
     case 'hbar':
       return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimensions, metrics.slice(0, 1), 'bar', theme, true)
     case 'pie':
-      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, false)
+      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, false, wide)
     case 'donut':
-      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, true)
+      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, true, wide)
     case 'scatter':
       return metrics.length < 2 ? null : scatterOption(rows, metrics, theme)
     default:

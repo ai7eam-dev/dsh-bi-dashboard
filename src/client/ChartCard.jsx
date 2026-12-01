@@ -4,7 +4,7 @@ import * as echarts from 'echarts/core'
 import { BarChart, LineChart, PieChart, ScatterChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
-import { buildOption, canvasHeight, metricLabel } from './presets.js'
+import { buildOption, canvasHeight, donutGeometry, metricLabel } from './presets.js'
 import { formatNumber } from './theme.js'
 
 echarts.use([
@@ -12,7 +12,7 @@ echarts.use([
   GridComponent, LegendComponent, TooltipComponent, SVGRenderer,
 ])
 
-function EChart({ option, height }) {
+function EChart({ option, height, overlay }) {
   const element = useRef(null)
   const chart = useRef(null)
 
@@ -38,7 +38,28 @@ function EChart({ option, height }) {
     else instance.setOption(option, { notMerge: true })
   }, [option])
 
-  return <div className="bid-canvas" ref={element} style={{ height: `${height}px` }} role="img" />
+  return (
+    <div className="bid-canvas-wrap" style={{ height: `${height}px` }}>
+      <div className="bid-canvas" ref={element} style={{ height: '100%' }} role="img" />
+      {overlay}
+    </div>
+  )
+}
+
+/** The number in a donut's hole, positioned with the same geometry as the ring. */
+function DonutTotal({ card, data, theme }) {
+  const geometry = donutGeometry(card.layout)
+  const total = (data.rows ?? []).reduce((sum, row) => sum + (Number(row[data.metrics?.[0]]) || 0), 0)
+  if (!Number.isFinite(total) || total === 0) return null
+  return (
+    <div
+      className="bid-donut-total"
+      style={{ left: geometry.center[0], top: geometry.center[1] }}
+      aria-hidden="true"
+    >
+      {formatNumber(total, theme.locale)}
+    </div>
+  )
 }
 
 function TableView({ data, theme, height }) {
@@ -105,7 +126,13 @@ export function ChartCard({ card, theme, t }) {
   else if (card.viz === 'kpi') body = rows.length === 0 ? <div className="bid-empty">{t('card.empty')}</div> : <KpiView data={data} theme={theme} />
   else body = empty || option === null
     ? <div className="bid-empty">{t('card.empty')}</div>
-    : <EChart option={option} height={height} />
+    : (
+      <EChart
+        option={option}
+        height={height}
+        overlay={card.viz === 'donut' ? <DonutTotal card={card} data={data} theme={theme} /> : null}
+      />
+    )
 
   return (
     <section className="bid-card" aria-label={card.title}>
