@@ -165,3 +165,66 @@ test('state survives a reload', async () => {
   assert.equal(raw.dashboards[0].title, 'persisted')
   assert.equal(Object.keys(raw.dataSources).length, 1)
 })
+
+test('card_add, card_edit and dashboard_open drive the same dashboard', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'z.csv')
+  await writeFile(file, 'day,amount\n2026-11-01,5\n2026-11-02,7\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'editable',
+    dataSource: { kind: 'file', config: { path: file } },
+    cards: [{ title: 'first', viz: 'bar', query: { dimensions: ['day'], metrics: [{ field: 'amount', agg: 'sum' }] } }],
+  })
+  assert.equal(created.ok, true)
+
+  const added = await tools.get('card_add').execute({
+    dashboardId: created.dashboardId,
+    cards: [
+      { title: 'second', viz: 'kpi', query: { metrics: [{ field: 'amount', agg: 'sum' }] } },
+      { title: 'third', viz: 'line', query: { dimensions: ['day'], metrics: [{ field: 'amount', agg: 'sum' }], timeBucket: 'day' } },
+    ],
+  })
+  assert.equal(added.ok, true)
+  assert.equal(added.cards.length, 2)
+
+  const firstId = created.cards[0].id
+  const secondId = added.cards[0].id
+  const edited = await tools.get('card_edit').execute({
+    dashboardId: created.dashboardId,
+    cards: [{ id: secondId, title: 'second (renamed)', viz: 'table' }],
+    remove: [firstId],
+  })
+  assert.equal(edited.ok, true)
+  assert.deepEqual(edited.cards.map((c) => c.title), ['second (renamed)', 'third'])
+  assert.equal(edited.cards[0].viz, 'table')
+
+  const opened = await tools.get('dashboard_open').execute({ dashboardId: created.dashboardId })
+  assert.equal(opened.ok, true)
+
+  const { createStore } = await import('../src/store.js')
+  const store = createStore({ dir: join(root, 'bi-dashboard'), logger: ctx_logger(), limits: { maxRows: 1000, maxBytes: 1e7 } })
+  await store.load()
+  assert.equal(store.state.focus?.dashboardId, created.dashboardId, 'dashboard_open leaves a focus marker for the panel')
+  assert.equal(store.state.dashboards[0].cards.length, 2)
+})
+
+test('a layout-less card is placed on the 12-column grid', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'grid.csv')
+  await writeFile(file, 'a\n1\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'grid',
+    dataSource: { kind: 'file', config: { path: file } },
+    cards: [
+      { title: 'a', viz: 'bar', query: { dimensions: ['a'], metrics: [{ agg: 'count' }] } },
+      { title: 'b', viz: 'bar', query: { dimensions: ['a'], metrics: [{ agg: 'count' }] } },
+      { title: 'c', viz: 'bar', query: { dimensions: ['a'], metrics: [{ agg: 'count' }] } },
+    ],
+  })
+  assert.equal(created.ok, true)
+  const { createStore } = await import('../src/store.js')
+  const store = createStore({ dir: join(root, 'bi-dashboard'), logger: ctx_logger(), limits: { maxRows: 1000, maxBytes: 1e7 } })
+  await store.load()
+  const layouts = store.state.dashboards[0].cards.map((c) => c.layout)
+  assert.deepEqual(layouts.map((l) => [l.x, l.y, l.w]), [[0, 0, 6], [6, 0, 6], [0, 4, 6]])
+})
