@@ -292,8 +292,3 @@ export function buildOption(card, theme) {
   }
 }
 
-/** Total width/height the card should give the canvas: 12-col grid, 4 rows minimum. */
-export function canvasHeight(layout) {
-  const rows = Math.max(3, layout?.h ?? 4)
-  return Math.max(140, rows * 44 - 24)
-}

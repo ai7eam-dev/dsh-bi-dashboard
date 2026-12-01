@@ -4,7 +4,7 @@ import * as echarts from 'echarts/core'
 import { BarChart, LineChart, PieChart, ScatterChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
-import { buildOption, canvasHeight, donutGeometry, metricLabel } from './presets.js'
+import { buildOption, donutGeometry, metricLabel } from './presets.js'
 import { formatNumber } from './theme.js'
 
 echarts.use([
@@ -12,7 +12,7 @@ echarts.use([
   GridComponent, LegendComponent, TooltipComponent, SVGRenderer,
 ])
 
-function EChart({ option, height, overlay }) {
+function EChart({ option, card, overlay }) {
   const element = useRef(null)
   const chart = useRef(null)
 
@@ -39,7 +39,7 @@ function EChart({ option, height, overlay }) {
   }, [option])
 
   return (
-    <div className="bid-canvas-wrap" style={{ height: `${height}px` }}>
+    <div className="bid-canvas-wrap" style={{ '--bid-h': card.layout?.h ?? 4 }}>
       <div className="bid-canvas" ref={element} style={{ height: '100%' }} role="img" />
       {overlay}
     </div>
@@ -62,13 +62,13 @@ function DonutTotal({ card, data, theme }) {
   )
 }
 
-function TableView({ data, theme, height }) {
+function TableView({ data, theme, card }) {
   const dimensions = data.dimensions ?? []
   const metrics = data.metrics ?? []
   const rows = (data.rows ?? []).slice(0, 100)
   const header = [...dimensions, ...metrics]
   return (
-    <div className="bid-table-wrap" style={{ maxHeight: `${height}px` }}>
+    <div className="bid-table-wrap" style={{ '--bid-h': card.layout?.h ?? 4 }}>
       <table className="bid-table">
         <thead>
           <tr>
@@ -115,21 +115,20 @@ function NoteView({ card }) {
 export function ChartCard({ card, theme, t }) {
   const data = card.data ?? {}
   const rows = data.rows ?? []
-  const height = canvasHeight(card.layout)
   const option = buildOption(card, theme)
   const empty = rows.length === 0 || data.error !== undefined
 
   let body
   if (data.error !== undefined) body = <div className="bid-empty">{data.error}</div>
   else if (card.viz === 'markdown') body = <NoteView card={card} />
-  else if (card.viz === 'table') body = rows.length === 0 ? <div className="bid-empty">{t('card.empty')}</div> : <TableView data={data} theme={theme} height={Math.max(180, (card.layout?.h ?? 4) * 44)} />
+  else if (card.viz === 'table') body = rows.length === 0 ? <div className="bid-empty">{t('card.empty')}</div> : <TableView data={data} theme={theme} card={card} />
   else if (card.viz === 'kpi') body = rows.length === 0 ? <div className="bid-empty">{t('card.empty')}</div> : <KpiView data={data} theme={theme} />
   else body = empty || option === null
     ? <div className="bid-empty">{t('card.empty')}</div>
     : (
       <EChart
         option={option}
-        height={height}
+        card={card}
         overlay={card.viz === 'donut' ? <DonutTotal card={card} data={data} theme={theme} /> : null}
       />
     )

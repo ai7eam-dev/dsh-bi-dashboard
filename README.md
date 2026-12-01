@@ -29,6 +29,10 @@ npm test          # 22 个用例
 
 ![渠道看板](docs/images/panel-channel.png)
 
+宽屏（DSH 主区约 2000px）内容居中在 1440px，行高随视口放大：
+
+![宽屏](docs/images/panel-wide.png)
+
 窄屏（≤720px）自动单列：
 
 ![窄屏](docs/images/panel-narrow.png)
