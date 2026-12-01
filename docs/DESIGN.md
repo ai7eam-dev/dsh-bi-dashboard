@@ -59,6 +59,8 @@ src/
 
 `presets.js` 每种图型一套策展配置：间距、字号、图例、tooltip、数字格式、类别过多时自动旋转标签。模型只选 `viz` + 字段。质量下限由代码保证，不由模型发挥。
 
+**第二个维度的语义是"拆系列"**：`dimensions: ['date','vendor']` + 单指标 → 每个厂商一条线；两个维度 + 多指标则不拆（只用第一个指标），并在 `warnings` 里说明。这条规则写在 skill 里，否则模型很容易写出"一条平均线冒充三条厂商线"的图——这正是第一次跑示例时暴露的问题。
+
 ### 5. 刷新用单一 tick 而不是每源一个定时器
 
 每 30 秒扫一遍 `nextRunAt`。好处：增删改数据源不需要管理定时器生命周期；坏处：`interval: '1m'` 最小粒度就是 30 秒（可接受）。
@@ -88,7 +90,8 @@ Card { id, title, viz, query{dimensions[],metrics[],filter[],timeBucket,timeFiel
 ```bash
 npm install          # 只有 esbuild + echarts（构建期）
 npm run build        # src/client/** -> lib/client.js（约 545 KiB）
-npm test             # node --test：22 个用例（含 client bundle 冒烟）
+npm test             # node --test：28 个用例（单元 + 集成 + 预设 + bundle 冒烟）
+node scripts/seed-demo.mjs   # 用 sample/dram-prices.csv 造一块示例看板（改完 host 代码后需在插件页关/开一次才重新读盘）
 ```
 
 安装：插件页 → 添加插件 → 选目录 `E:\DSH\dsh-bi-dashboard`（已装过会链接该目录，改完 host 代码由 HMR 重载，改完 client 代码要 `npm run build` 再刷新页面）。

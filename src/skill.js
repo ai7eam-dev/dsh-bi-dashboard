@@ -46,6 +46,7 @@ export const SKILL_CONTENT = `# 数据看板（BI dashboard）
 2. 标题写结论，不写字段名（"DRAM 现货价" 而不是 "price"）。
 3. 多指标不同量纲 → 拆成多张卡，**不要双 Y 轴**。
 4. 时间维度一定要配 \`timeBucket\`（日数据用 \`day\`，月度用 \`month\`）。
+5. **想看"每个厂商一条线"，就把厂商放进 dimensions 第二个位置**：\`dimensions: ['date','vendor']\` + 单指标 → 自动拆成 3 条系列。第二个维度的取值要 ≤ 8 个，否则图例会挤爆。
 
 ## 四、写采集脚本（kind: script）
 

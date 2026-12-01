@@ -70,10 +70,42 @@ function seriesFrom(rows, dimension, metric, type) {
   }
 }
 
-function multiSeries(rows, dimension, metrics, type, theme, horizontal = false) {
+/**
+ * Split rows into one series per value of the second dimension.
+ *
+ * `dimensions: ['date', 'vendor']` is how the agent naturally asks for "price
+ * over time by vendor"; without this the chart would silently collapse three
+ * vendors into one averaged line.
+ */
+function pivot(rows, xDimension, seriesDimension, metric) {
+  const xs = []
+  const seenX = new Set()
+  const seriesNames = []
+  const seenSeries = new Set()
+  const cells = new Map()
+  for (const row of rows) {
+    const x = String(row[xDimension] ?? '')
+    const name = String(row[seriesDimension] ?? '')
+    if (!seenX.has(x)) { seenX.add(x); xs.push(x) }
+    if (!seenSeries.has(name)) { seenSeries.add(name); seriesNames.push(name) }
+    cells.set(`${x}\u0001${name}`, row[metric])
+  }
+  return {
+    xs,
+    series: seriesNames.map((name) => ({
+      name,
+      data: xs.map((x) => cells.get(`${x}\u0001${name}`) ?? null),
+    })),
+  }
+}
+
+function multiSeries(rows, dimensions, metrics, type, theme, horizontal = false) {
   const option = baseOption(theme)
-  const categories = rows.map((row) => String(row[dimension] ?? ''))
-  const legend = { ...option.legend, show: metrics.length > 0 }
+  const [xDimension, seriesDimension] = dimensions
+  const split = seriesDimension !== undefined && metrics.length === 1
+  const categories = split
+    ? pivot(rows, xDimension, seriesDimension, metrics[0]).xs
+    : rows.map((row) => String(row[xDimension] ?? ''))
   const axis = axisCommon(theme)
   if (horizontal) {
     option.yAxis = { type: 'category', data: categories, inverse: true, ...axis, splitLine: { show: false } }
@@ -82,16 +114,34 @@ function multiSeries(rows, dimension, metrics, type, theme, horizontal = false) 
     option.xAxis = { type: 'category', data: categories, ...axis, splitLine: { show: false } }
     option.yAxis = { type: 'value', ...axis, axisLabel: { ...axis.axisLabel, formatter: (v) => formatNumber(v, theme.locale) } }
   }
-  option.legend = legend
-  option.series = metrics.map((metric) => seriesFrom(rows, dimension, metric, type === 'area' ? 'line' : type))
+
+  if (split) {
+    const { series } = pivot(rows, xDimension, seriesDimension, metrics[0])
+    option.legend = { ...option.legend, show: series.length > 1 }
+    option.series = series.map((entry) => ({
+      name: entry.name,
+      type: type === 'area' ? 'line' : type,
+      data: entry.data,
+      smooth: type === 'line' || type === 'area',
+      showSymbol: categories.length <= 40,
+      symbolSize: 5,
+      lineStyle: { width: 2 },
+      areaStyle: type === 'area' ? { opacity: 0.12 } : undefined,
+      barMaxWidth: 26,
+      emphasis: { focus: 'series' },
+    }))
+  } else {
+    option.legend = { ...option.legend, show: metrics.length > 1 }
+    option.series = metrics.map((metric) => seriesFrom(rows, xDimension, metric, type === 'area' ? 'line' : type))
+  }
   if (type === 'bar' || type === 'hbar') {
     for (const series of option.series) {
       series.areaStyle = undefined
       series.smooth = false
     }
   }
-  if (categories.length > 8) {
-    option.xAxis.axisLabel = { ...option.xAxis.axisLabel, rotate: horizontal ? 0 : 32 }
+  if (categories.length > 8 && !horizontal) {
+    option.xAxis.axisLabel = { ...option.xAxis.axisLabel, rotate: 32 }
   }
   return option
 }
@@ -179,11 +229,11 @@ export function buildOption(card, theme) {
   switch (card.viz) {
     case 'line':
     case 'area':
-      return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimension, metrics, card.viz, theme)
+      return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimensions, metrics, card.viz, theme)
     case 'bar':
-      return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimension, metrics, 'bar', theme)
+      return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimensions, metrics, 'bar', theme)
     case 'hbar':
-      return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimension, metrics.slice(0, 1), 'bar', theme, true)
+      return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimensions, metrics.slice(0, 1), 'bar', theme, true)
     case 'pie':
       return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, false)
     case 'donut':

@@ -70,7 +70,7 @@ export function diagnose(card, columns, meta = {}) {
     warnings.push('scatter needs two metrics (x and y); add a second metric')
   }
   if (card.viz === 'line' || card.viz === 'area') {
-    if (dimensions.length !== 1) warnings.push(`${card.viz} needs exactly one dimension on the x axis`)
+    if (dimensions.length === 0) warnings.push(`${card.viz} needs a dimension on the x axis`)
     const column = dimensions[0] === undefined ? undefined : columnOf(columns, dimensions[0])
     if (column !== undefined && column.type !== 'time' && query.timeBucket === undefined) {
       warnings.push(`x axis "${column.name}" is type ${column.type}, not time; a line chart implies a time axis — use "bar" unless it really is ordered time`)
@@ -78,6 +78,16 @@ export function diagnose(card, columns, meta = {}) {
   }
   if ((card.viz === 'bar' || card.viz === 'hbar') && metrics.length > 3) {
     warnings.push(`${metrics.length} metrics on one bar chart will be cramped; split into several cards`)
+  }
+  if (dimensions.length === 2 && metrics.length > 1) {
+    warnings.push('two dimensions split the series, so only the first metric is drawn; drop a dimension or a metric')
+  }
+  const seriesField = dimensions[1]
+  if (seriesField !== undefined && (card.viz === 'line' || card.viz === 'area' || card.viz === 'bar')) {
+    const column = columnOf(columns, seriesField)
+    if (column !== undefined && column.cardinality > 8) {
+      warnings.push(`"${seriesField}" splits the chart into ${column.cardinality} series; above 8 the legend and colours stop working — filter it down or use "table"`)
+    }
   }
   if (meta.truncated) warnings.push('the data source is truncated at the row cap; aggregates cover a subset of the data')
 

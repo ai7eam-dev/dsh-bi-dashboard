@@ -148,7 +148,7 @@ export const HELP = {
   cards: {
     layout: '12 列栅格，w/h 建议 4–12 / 3–8；省略时自动排布',
     query: {
-      dimensions: '最多 2 个字段',
+      dimensions: '最多 2 个字段。第 2 个字段会把图表拆成多条系列，例如 [\'date\',\'vendor\'] 画成每个厂商一条线',
       metrics: '{ field, agg } 数组，最多 6 个；agg 见 aggregations',
       filter: '{ field, op, value } 数组，op 见 filterOps',
       timeBucket: '维度是时间字段时按 hour/day/week/month/year 聚合',

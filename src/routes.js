@@ -120,6 +120,23 @@ export function registerRoutes({ ctx, store, refresher, config }) {
       await store.mutate((state) => { state.focus = id === null ? null : { dashboardId: id, at: Date.now() } })
       return { focus: state_focus(store) }
     }),
+
+    // Self-check: is this package's browser bundle part of the composed boot graph?
+    // The desktop surface renders index.html outside the HTTP server, so there is no
+    // other way to tell a rejected `dsh.client` entry from an unloaded module.
+    post('/api/bi-dashboard/diag', async () => {
+      const registry = ctx.get('clientModules')
+      if (registry === undefined || typeof registry.graph !== 'function') {
+        return { graph: null, reason: 'clientModules service is unavailable in this composition' }
+      }
+      const graph = registry.graph()
+      const entries = (graph?.entries ?? []).map((entry) => entry.id)
+      return {
+        bundle: entries.includes('dsh-bi-dashboard'),
+        entries,
+        rev: graph?.rev ?? null,
+      }
+    }),
   ]
 
   return () => { for (const dispose of disposers) dispose() }
