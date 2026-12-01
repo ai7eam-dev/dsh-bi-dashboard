@@ -41,7 +41,8 @@
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.js",
     "preview": "node scripts/preview.mjs",
-    "seed": "node scripts/seed-demo.mjs"
+    "seed": "node scripts/seed-demo.mjs",
+    "verify:bundle": "node scripts/verify-bundle.mjs"
   },
   "devDependencies": {
     "echarts": "^5.5.1",

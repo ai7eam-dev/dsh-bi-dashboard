@@ -106,6 +106,8 @@ chrome --headless=new --window-size=980,780 --screenshot=harness/shot-light.png 
   file:///.../harness/page.html                  # ?theme=dark 切换暗色
 ```
 
+`npm run verify:bundle` 更进一步：它**不读源码**，而是把宿主真正分发的 `lib/client.js` 按模块加载器契约（`window.__ModuleLoader__.load({id, factory})`）加载进无头 Chrome，跑一遍 `apply()`，断言 `sidebar.panellist` 与 `main` 都注册成功、面板能挂载渲染，最后打印卡片数。这是机器能到达的、最接近"在应用里能用"的验证——`npm test` 里的 bundle 用例只在 Node 里跑工厂，不渲染。
+
 变体：`?fixture=empty|multi|error|pending` 分别渲染空态、多标签溢出、错误态与首屏骨架，`?theme=dark` 切暗色。
 
 `harness/page.html` 里的 `--dsw-alias-*` 值取自 `@deepseek-ai/dsh-client-ui-theme`，所以配色与宿主一致；截图不能替代真机验证，但能稳定复现布局、字号、轴标签这类问题——第一版里"y 轴从 0 起把三条线压平""30 个日期标签糊成一团"就是在这里看出来的。

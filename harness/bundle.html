@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <title>dsh-bi-dashboard bundle contract check</title>
+  <link rel="stylesheet" href="page.css" />
+  <style>
+    #report { position: fixed; right: 12px; bottom: 12px; max-width: 460px; padding: 10px 12px; border-radius: 8px;
+      font: 12px/1.6 ui-monospace, monospace; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; white-space: pre-wrap; }
+    #report[data-state="fail"] { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+  </style>
+</head>
+<body>
+  <div id="shell"></div>
+  <div id="report" data-state="pending">loading the shipped bundle…</div>
+
+  <!-- React comes from the shared module table the host shell provides. -->
+  <script src="../node_modules/react/umd/react.production.min.js"></script>
+  <script src="../node_modules/react-dom/umd/react-dom.production.min.js"></script>
+  <script type="module">
+    import fixture from './fixture.js'
+
+    const report = document.getElementById('report')
+    const log = []
+    const fail = (message) => {
+      report.dataset.state = 'fail'
+      report.textContent = ['FAIL: ' + message, ...log].join('\n')
+      window.__CONTRACT__ = { ok: false, error: message, log }
+      throw new Error(message)
+    }
+
+    // 1. Exactly what the host injects before a client bundle runs.
+    let entry
+    window.__ModuleLoader__ = { load: (value) => { entry = value } }
+
+    // 2. Load the artifact the host actually serves (lib/client.js, not src).
+    await import('../lib/client.js')
+    if (entry === undefined) fail('lib/client.js never called window.__ModuleLoader__.load')
+    if (entry.id !== 'dsh-bi-dashboard') fail(`module id is ${entry.id}`)
+    log.push(`ok  loader entry "${entry.id}"`)
+
+    // 3. Run the factory with the host's `require` shim.
+    const plugin = entry.factory((name) => {
+      if (name === 'react') return window.React
+      throw new Error(`unexpected external: ${name}`)
+    })
+    if (plugin.name !== 'dsh-bi-dashboard') fail(`plugin.name is ${plugin.name}`)
+    if (!Array.isArray(plugin.inject) || !plugin.inject.includes('slots')) fail('plugin.inject must include slots')
+    if (typeof plugin.apply !== 'function') fail('plugin.apply is missing')
+    log.push(`ok  factory -> { name, inject: ${JSON.stringify(plugin.inject)}, apply }`)
+
+    // 4. A slot registry that behaves like the renderer: inject waits for the slot.
+    const slots = new Map()
+    const pending = []
+    const slotsService = {
+      register(options, component) {
+        const list = slots.get(options.name) ?? []
+        list.push({ options, component })
+        slots.set(options.name, list)
+        log.push(`ok  register ${options.name}${options.id ? ` id=${options.id}` : ''}${options.key ? ` key=${options.key}` : ''}`)
+        return () => {}
+      },
+      inject(name, run) {
+        const attempt = () => { if (slots.has(name)) run() }
+        pending.push(attempt)
+        attempt()
+        return () => {}
+      },
+      declare(name) { slots.set(name, slots.get(name) ?? []); for (const run of pending) run() },
+    }
+
+    const ctx = {
+      get: () => undefined,
+      effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
+      slots: slotsService,
+    }
+    plugin.apply(ctx)
+    log.push('ok  apply() returned without throwing')
+
+    // 5. The sidebar declares its lists only after the plugins are wired.
+    slotsService.declare('main')
+    slotsService.declare('sidebar.panellist')
+
+    const row = (slots.get('sidebar.panellist') ?? []).find((r) => r.options.id === 'dsh-bi-dashboard')
+    const body = (slots.get('main') ?? []).find((r) => r.options.key === 'dsh-bi-dashboard')
+    if (row === undefined) fail('no sidebar.panellist row was registered')
+    if (body === undefined) fail('no main panel was registered')
+    const label = typeof row.options.label === 'function' ? row.options.label() : row.options.label
+    log.push(`ok  row label "${label}" order=${row.options.order}`)
+    log.push(`ok  panel key "${body.options.key}"`)
+
+    // 6. Render the panel with fixture data through the real component.
+    window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, view: fixture }) })
+    const props = typeof body.options.inject === 'function' ? body.options.inject() : (body.options.inject ?? {})
+    window.ReactDOM.createRoot(document.getElementById('shell'))
+      .render(window.React.createElement(body.component, props))
+    log.push('ok  panel mounted')
+
+    report.dataset.state = 'ok'
+    report.textContent = log.join('\n')
+    window.__CONTRACT__ = { ok: true, log }
+  </script>
+</body>
+</html>
