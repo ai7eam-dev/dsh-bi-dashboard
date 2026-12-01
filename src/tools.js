@@ -20,7 +20,7 @@ function describe(value) {
   if (value.ok === false) return `失败：${value.error?.message ?? value.error ?? '未知错误'}`
   if (Array.isArray(value.dashboards)) {
     if (value.dashboards.length === 0) return '暂无看板'
-    return value.dashboards.map((d) => `· ${d.title}（${d.cards} 张卡，${d.kind ?? '无数据源'}）`).join('\n')
+    return value.dashboards.map((d) => `· ${d.title}（${d.cardCount} 张卡，${d.kind ?? '无数据源'}）`).join('\n')
   }
   if (typeof value.dashboardId === 'string') {
     const cards = Array.isArray(value.cards) ? value.cards.length : 0
@@ -145,7 +145,7 @@ export function registerTools({ ctx, store, refresher, config }) {
 
   register({
     name: 'dashboard_list',
-    description: 'List existing dashboards with their card count, data-source kind, row count, refresh schedule and last error. Use it before creating to avoid duplicates.',
+    description: 'List existing dashboards. Returns, per dashboard: id, title, data-source kind, row count, refresh schedule, last error, the current card ids/titles/viz, and the column names available for new cards. Call it before creating (to avoid duplicates) and before card_add/card_edit (to get the ids and field names).',
     parameters: { type: 'object', properties: {} },
     output: OUT,
     async execute() {
@@ -153,10 +153,15 @@ export function registerTools({ ctx, store, refresher, config }) {
       for (const dashboard of store.state.dashboards) {
         const source = store.dataSource(dashboard.dataSourceId)
         const meta = await store.readMeta(dashboard.dataSourceId)
+        // Columns and card ids travel with the list so a follow-up card_add or
+        // card_edit does not have to guess field names or card ids first.
+        const snapshot = await store.readRows(dashboard.dataSourceId)
         dashboards.push({
           id: dashboard.id,
           title: dashboard.title,
-          cards: dashboard.cards.length,
+          cardCount: dashboard.cards.length,
+          cards: dashboard.cards.map((card) => ({ id: card.id, title: card.title, viz: card.viz })),
+          columns: profile(snapshot?.rows ?? []).map((column) => column.name),
           kind: source?.kind ?? null,
           rows: meta?.rows ?? 0,
           refresh: source?.refresh ?? null,

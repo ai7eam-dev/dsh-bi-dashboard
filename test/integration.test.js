@@ -177,6 +177,12 @@ test('card_add, card_edit and dashboard_open drive the same dashboard', async ()
   })
   assert.equal(created.ok, true)
 
+  const list = await tools.get('dashboard_list').execute({})
+  const entry = list.dashboards.find((d) => d.id === created.dashboardId)
+  assert.deepEqual([...entry.columns].sort(), ['amount', 'day'], 'the list carries field names for card_add')
+  assert.deepEqual(entry.cards.map((c) => c.title), ['first'])
+  assert.equal(entry.cardCount, 1)
+
   const added = await tools.get('card_add').execute({
     dashboardId: created.dashboardId,
     cards: [
