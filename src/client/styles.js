@@ -65,5 +65,17 @@ export const CSS = `
 .bid-empty-title { font-size:15px; font-weight:600; }
 .bid-empty-body { max-width:440px; font-size:12.5px; line-height:21px; color:var(--dsw-alias-label-secondary,#64748b); }
 .bid-empty-hint { font-size:11.5px; color:var(--dsw-alias-label-tertiary,#94a3b8); }
+.bid-empty-art { color: var(--dsw-alias-label-tertiary,#94a3b8); opacity:.8; }
+
+/* First-paint skeleton: same geometry as the real panel, no layout shift. */
+.bid-skel { display:block; border-radius:6px; background:var(--dsw-alias-interactive-bg-hover,rgba(15,23,42,.06)); animation:bid-pulse 1.4s ease-in-out infinite; }
+.bid-skel-tab { width:120px; height:26px; margin:6px 4px 8px 0; }
+.bid-skel-btn { width:74px; height:28px; border-radius:7px; }
+.bid-skel-title { width:38%; height:12px; margin-bottom:12px; }
+.bid-skel-chart { width:100%; border-radius:9px; }
+@keyframes bid-pulse { 0%,100% { opacity:.55 } 50% { opacity:1 } }
+@media (prefers-reduced-motion: reduce) { .bid-skel { animation:none } }
+
 .bid-error { margin:12px 16px; padding:9px 12px; border-radius:9px; font-size:12px; color:#b91c1c; background:rgba(239,68,68,.08); }
+
 `

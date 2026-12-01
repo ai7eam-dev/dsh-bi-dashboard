@@ -56,11 +56,57 @@ function nextRun(status, t) {
 }
 
 function EmptyState({ t }) {
+  const [copied, setCopied] = useState(false)
+  const prompt = t('empty.body')
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1800)
+    } catch { /* clipboard blocked: the text is on screen anyway */ }
+  }
   return (
     <div className="bid-empty-state">
+      <svg className="bid-empty-art" viewBox="0 0 64 64" width="56" height="56" aria-hidden="true">
+        <rect x="8" y="34" width="8" height="18" rx="2" fill="currentColor" opacity=".25" />
+        <rect x="20" y="24" width="8" height="28" rx="2" fill="currentColor" opacity=".45" />
+        <rect x="32" y="14" width="8" height="38" rx="2" fill="currentColor" opacity=".7" />
+        <path d="M44 40V18h8" stroke="currentColor" strokeWidth="3" strokeLinecap="round" fill="none" />
+        <path d="M44 32h8" stroke="currentColor" strokeWidth="3" strokeLinecap="round" fill="none" />
+      </svg>
       <div className="bid-empty-title">{t('empty.title')}</div>
-      <div className="bid-empty-body">{t('empty.body')}</div>
+      <div className="bid-empty-body">{prompt}</div>
+      <button type="button" className="bid-btn" onClick={() => void copy()}>
+        {copied ? t('empty.copied') : t('empty.copy')}
+      </button>
       <div className="bid-empty-hint">{t('empty.hint')}</div>
+    </div>
+  )
+}
+
+/** First paint before the host answers: keep the layout, drop the content. */
+function Skeleton({ t }) {
+  return (
+    <div className="bid-root" aria-busy="true" aria-label={t('title')}>
+      <div className="bid-header">
+        <div className="bid-tabs">
+          <span className="bid-skel bid-skel-tab" />
+          <span className="bid-skel bid-skel-tab" style={{ width: 84 }} />
+        </div>
+        <span className="bid-skel bid-skel-btn" />
+      </div>
+      <div className="bid-body">
+        <div className="bid-grid">
+          {[8, 4, 6, 6].map((span, index) => (
+            <div key={index} className="bid-cell" style={{ '--bid-span': span }}>
+              <div className="bid-card">
+                <span className="bid-skel bid-skel-title" />
+                <span className="bid-skel bid-skel-chart" style={{ height: index === 0 ? 168 : 128 }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }
@@ -137,14 +183,30 @@ export function Panel({ t }) {
     }
   }
 
-  if (error !== null && view === null) {
-    return <div className="bid-root"><div className="bid-error">{t('error.load', { message: error })}</div></div>
+  if (view === null) {
+    return error === null
+      ? <Skeleton t={t} />
+      : <div className="bid-root"><div className="bid-error">{t('error.load', { message: error })}</div></div>
+  }
+
+  const onTabKeyDown = (event) => {
+    if (dashboards.length === 0) return
+    const index = dashboards.findIndex((d) => d.id === activeId)
+    const last = dashboards.length - 1
+    let next = null
+    if (event.key === 'ArrowRight') next = index < 0 ? 0 : (index + 1) % dashboards.length
+    else if (event.key === 'ArrowLeft') next = index <= 0 ? last : index - 1
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = last
+    if (next === null) return
+    event.preventDefault()
+    setActiveId(dashboards[next].id)
   }
 
   return (
     <div className="bid-root">
       <div className="bid-header">
-        <div className="bid-tabs" role="tablist" aria-label={t('title')}>
+        <div className="bid-tabs" role="tablist" aria-label={t('title')} onKeyDown={onTabKeyDown}>
           {dashboards.map((dashboard) => (
             <button
               key={dashboard.id}
@@ -152,6 +214,7 @@ export function Panel({ t }) {
               role="tab"
               className="bid-tab"
               aria-selected={active !== null && dashboard.id === active.id}
+              tabIndex={active !== null && dashboard.id === active.id ? 0 : -1}
               title={dashboard.title}
               onClick={() => setActiveId(dashboard.id)}
             >
@@ -159,11 +222,13 @@ export function Panel({ t }) {
             </button>
           ))}
         </div>
-        <div className="bid-actions">
-          <button type="button" className="bid-btn" onClick={() => void refresh()} disabled={busy || active === null}>
-            {busy ? t('actions.refreshing') : t('actions.refresh')}
-          </button>
-        </div>
+        {dashboards.length > 0 && (
+          <div className="bid-actions">
+            <button type="button" className="bid-btn" onClick={() => void refresh()} disabled={busy || active === null}>
+              {busy ? t('actions.refreshing') : t('actions.refresh')}
+            </button>
+          </div>
+        )}
       </div>
 
       {active !== null && (
@@ -180,7 +245,7 @@ export function Panel({ t }) {
 
       {error !== null && <div className="bid-error">{t('error.load', { message: error })}</div>}
 
-      <div className="bid-body">
+      <div className="bid-body" role="tabpanel" aria-label={active?.title ?? t('title')}>
         {dashboards.length === 0 ? <EmptyState t={t} /> : (
           <div className="bid-grid">
             {(active?.cards ?? []).map((card) => (

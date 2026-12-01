@@ -106,6 +106,8 @@ chrome --headless=new --window-size=980,780 --screenshot=harness/shot-light.png 
   file:///.../harness/page.html                  # ?theme=dark 切换暗色
 ```
 
+变体：`?fixture=empty|multi|error|pending` 分别渲染空态、多标签溢出、错误态与首屏骨架，`?theme=dark` 切暗色。
+
 `harness/page.html` 里的 `--dsw-alias-*` 值取自 `@deepseek-ai/dsh-client-ui-theme`，所以配色与宿主一致；截图不能替代真机验证，但能稳定复现布局、字号、轴标签这类问题——第一版里"y 轴从 0 起把三条线压平""30 个日期标签糊成一团"就是在这里看出来的。
 
 安装：插件页 → 添加插件 → 选目录 `E:\DSH\dsh-bi-dashboard`（已装过会链接该目录，改完 host 代码由 HMR 重载，改完 client 代码要 `npm run build` 再刷新页面）。

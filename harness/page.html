@@ -51,6 +51,16 @@
 </head>
 <body>
   <div id="shell"></div>
+  <script>
+    // Surface harness failures in the DOM: a blank screenshot hides the reason.
+    window.addEventListener('error', (event) => {
+      const pre = document.createElement('pre')
+      pre.id = 'harness-error'
+      pre.style.cssText = 'margin:0;padding:12px;color:#b91c1c;background:#fee2e2;font:12px/1.5 monospace;white-space:pre-wrap'
+      pre.textContent = `harness error: ${event.message}\n${(event.error && event.error.stack) || ''}`
+      document.body.appendChild(pre)
+    })
+  </script>
   <script src="app.js"></script>
 </body>
 </html>
