@@ -244,7 +244,9 @@ export function runQuery(rows, query = {}, options = {}) {
 
   const limit = Math.min(Math.max(1, Number(query.limit) || 200), maxBuckets)
   const truncated = out.length > limit
-  if (truncated) out = out.slice(0, limit)
+  // A time series is read from the newest end: dropping the tail would hide the
+  // latest days, which is the opposite of what a daily dashboard is for.
+  if (truncated) out = isTimeDimension ? out.slice(out.length - limit) : out.slice(0, limit)
 
   for (const record of out) delete record.__count
   return { dimensions, metrics: metricKeys, rows: out, total: filtered.length, truncated }

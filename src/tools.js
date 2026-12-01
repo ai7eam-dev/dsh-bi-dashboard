@@ -34,6 +34,19 @@ function fail(message, hint) {
   return { ok: false, error: { message, ...(hint === undefined ? {} : { hint }) } }
 }
 
+/**
+ * Drop everything JSON cannot carry losslessly (undefined, NaN, Infinity, -0,
+ * functions). The tool executor refuses a result that is not plain JSON.
+ */
+function plain(value) {
+  if (value === undefined) return null
+  try {
+    return JSON.parse(JSON.stringify(value))
+  } catch {
+    return fail('the tool result could not be serialised')
+  }
+}
+
 function asArray(value) {
   return Array.isArray(value) ? value : []
 }
@@ -52,7 +65,8 @@ function currentWorkspace(ctx) {
     const direct = service.cwd ?? service.directory
     if (typeof direct === 'string' && direct !== '') return direct
   }
-  return process.cwd()
+  // No workspace service in this composition: callers must use absolute paths.
+  return undefined
 }
 
 function normalizeCard(input, fallbackTitle) {
@@ -126,7 +140,16 @@ export function registerTools({ ctx, store, refresher, config }) {
 
   const disposers = []
   const register = (definition) => {
-    const dispose = tools.register(definition)
+    // The executor rejects a result that is not lossless JSON, and a definition
+    // built here can carry explicit `undefined` (an unused `refresh.every`, for
+    // instance). One normalisation point keeps every tool honest.
+    const execute = definition.execute
+    const dispose = tools.register({
+      ...definition,
+      async execute(args, exec) {
+        return plain(await execute(args, exec))
+      },
+    })
     if (typeof dispose === 'function') disposers.push(dispose)
   }
 

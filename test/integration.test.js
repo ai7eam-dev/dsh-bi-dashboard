@@ -236,6 +236,46 @@ test('deleting a dashboard also removes its snapshot and data source', async () 
   assert.equal(list.dashboards.length, 0)
 })
 
+test('a missing collector script is named, not reported as a bare ENOENT', async () => {
+  const { root, tools } = await harness()
+  const created = await tools.get('dashboard_create').execute({
+    title: 'no script',
+    dataSource: { kind: 'script', config: { scriptPath: join(root, 'does-not-exist.py') } },
+  })
+  assert.equal(created.ok, false)
+  assert.match(created.error.message, /collector script not found/)
+})
+
+test('tool results are lossless JSON', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'lossless.csv')
+  await writeFile(file, 'a\n1\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'lossless',
+    dataSource: { kind: 'file', config: { path: file }, refresh: { mode: 'daily', at: '08:00' } },
+    cards: [{ title: 'c', viz: 'kpi', query: { metrics: [{ agg: 'count' }] } }],
+  })
+  // deepStrictEqual treats {a: undefined} and {} as different, so this catches an
+  // explicit undefined (an unused refresh.every) that the executor would reject.
+  assert.deepEqual(JSON.parse(JSON.stringify(created)), created)
+  const listed = await tools.get('dashboard_list').execute({})
+  assert.deepEqual(JSON.parse(JSON.stringify(listed)), listed)
+})
+
+test('the embedded skill carries the source field the loader validates', async () => {
+  const { registerSkill } = await import('../src/skill.js')
+  let registered
+  const ctx = {
+    get: () => ({ register: (skill) => { registered = skill; return () => {} } }),
+    logger: { debug() {}, warn() {} },
+  }
+  registerSkill({ ctx })
+  assert.equal(typeof registered.source, 'string')
+  assert.notEqual(registered.source, '')
+  assert.equal(registered.name, 'dashboard')
+  assert.equal(typeof registered.content, 'string')
+})
+
 test('a layout-less card is placed on the 12-column grid', async () => {
   const { root, tools } = await harness()
   const file = join(root, 'grid.csv')

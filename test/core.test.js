@@ -95,6 +95,20 @@ test('aggregation: filters, time buckets and limits', () => {
   assert.equal(limited.truncated, true)
 })
 
+test('a time series keeps the newest buckets when the limit truncates', () => {
+  const rows = []
+  for (let day = 1; day <= 30; day += 1) rows.push({ date: `2026-11-${String(day).padStart(2, '0')}`, v: day })
+  const result = runQuery(rows, {
+    dimensions: ['date'],
+    metrics: [{ field: 'v', agg: 'sum' }],
+    timeBucket: 'day',
+    limit: 5,
+  })
+  assert.equal(result.rows.length, 5)
+  assert.equal(result.truncated, true)
+  assert.deepEqual(result.rows.map((r) => r.date), ['2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30'])
+})
+
 test('bucket labels', () => {
   assert.equal(bucketLabel('2026-01-02T03:04:00', 'day'), '2026-01-02')
   assert.equal(bucketLabel('2026-01-02T03:04:00', 'hour'), '2026-01-02 03:00')

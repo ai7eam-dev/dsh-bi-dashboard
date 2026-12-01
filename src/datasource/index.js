@@ -153,7 +153,7 @@ export async function collect(source, env) {
     if (!resolved.ok) throw new Error(resolved.reason)
     const result = await readScriptSource(source, {
       resolvedScript: resolved.path,
-      cwd: config.cwd ?? (resolved.path.replace(/[\\/][^\\/]+$/, '') || env.workspace),
+      workspace: env.workspace,
       timeoutMs,
       maxBytes: env.defaults.maxBytes,
       nodePath: process.execPath,

@@ -28,6 +28,9 @@ export async function apply(ctx, rawConfig = {}) {
   const store = createStore({ dir, logger: ctx.logger, limits: { maxRows: config.maxRows, maxBytes: config.maxBytes } })
   await store.load()
 
+  // Returns undefined when this build exposes no working-directory service: a
+  // relative data-source path must then fail loudly instead of resolving against
+  // the Electron process directory.
   const workspace = () => {
     const service = ctx.get('workingDirectory')
     if (service !== null && typeof service === 'object') {
@@ -39,8 +42,10 @@ export async function apply(ctx, rawConfig = {}) {
           if (typeof value === 'string' && value !== '') return value
         } catch { /* keep looking */ }
       }
+      const direct = service.cwd ?? service.directory
+      if (typeof direct === 'string' && direct !== '') return direct
     }
-    return process.cwd()
+    return undefined
   }
 
   const refresher = createRefresher({ store, config, logger: ctx.logger, workspace })

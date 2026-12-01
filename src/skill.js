@@ -105,6 +105,9 @@ export function registerSkill({ ctx }) {
     name: SKILL_NAME,
     description: SKILL_DESCRIPTION,
     content: SKILL_CONTENT,
+    // The loader validates the definition it hands to the model; a runtime skill
+    // without `source` fails with "loaded skill ... source must be a string".
+    source: 'dsh-bi-dashboard',
     invocation: { modelInvocable: true, userInvocable: false },
     metadata: { plugin: 'dsh-bi-dashboard', version: '0.1.0' },
   })

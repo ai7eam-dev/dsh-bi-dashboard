@@ -1,5 +1,7 @@
 // Script adapter: run a local collector and take its stdout as rows.
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { dirname, isAbsolute } from 'node:path'
 import { rowsFromText, detectFormat } from './file.js'
 
 /**
@@ -46,7 +48,7 @@ export function runCommand(spec) {
     })
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk) => { stderr += chunk.slice(0, 4000) })
-    child.on('error', (error) => finish(reject, error))
+    child.on('error', (error) => finish(reject, new Error(`${error.message} (command: ${spec.command}, cwd: ${spec.cwd})`)))
     child.on('close', (code) => {
       if (settled) return
       if (code !== 0) {
@@ -61,16 +63,34 @@ export function runCommand(spec) {
 
 /**
  * @param {object} source
- * @param {{ resolvedScript: string, cwd: string, timeoutMs: number, maxBytes: number, nodePath: string }} env
+ * @param {{ resolvedScript: string, cwd?: string, workspace?: string, timeoutMs: number, maxBytes: number, nodePath: string }} env
  */
 export async function readScriptSource(source, env) {
   const config = source.config ?? {}
+
+  // A missing script or a missing cwd both surface from spawn as a bare ENOENT on
+  // the command, which sends the reader hunting in the wrong direction.
+  if (!existsSync(env.resolvedScript)) {
+    throw new Error(
+      `collector script not found: ${env.resolvedScript}` +
+      (isAbsolute(env.resolvedScript) ? '' : ` (relative paths resolve against ${env.workspace ?? 'the host working directory'}; pass an absolute scriptPath)`) +
+      ` — set config.scriptPath to the file the agent wrote`,
+    )
+  }
   const command = config.command ?? env.nodePath
+  if (config.command !== undefined && !existsSync(config.command)) {
+    throw new Error(`collector command not found: ${config.command} — check config.command or omit it to run the script with DSH's own Node`)
+  }
+
+  const candidates = [config.cwd, dirname(env.resolvedScript), env.workspace, process.cwd()].filter((dir) => typeof dir === 'string' && dir !== '')
+  const cwd = candidates.find((dir) => existsSync(dir))
+  if (cwd === undefined) throw new Error(`no usable working directory for the collector (tried ${candidates.join(', ') || 'nothing'})`)
+
   const args = Array.isArray(config.args) ? config.args.map(String) : [env.resolvedScript]
   const result = await runCommand({
     command,
     args,
-    cwd: env.cwd,
+    cwd,
     env: { ...(config.env ?? {}), BI_DASHBOARD_SOURCE_ID: source.id },
     timeoutMs: env.timeoutMs,
     maxBytes: env.maxBytes,
