@@ -24,12 +24,23 @@ function SidebarIcon() {
 export function apply(ctx) {
   const t = createTranslator(ctx)
 
+  // Tell the host this bundle actually executed. Without it, "the row is
+  // missing" cannot be told apart from "the page never loaded the module".
+  const hello = (phase) => {
+    void fetch('api/bi-dashboard/hello', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ phase, href: typeof location === 'undefined' ? '' : location.href }),
+    }).catch(() => {})
+  }
+  try { hello('apply') } catch { /* the probe must never break the plugin */ }
+
   // The panel body. Registered before the sidebar row: the host refuses to select
   // a row whose page is missing.
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: PANEL_ID,
-    inject: () => ({ t }),
+    inject: () => ({ t, onMounted: () => hello('panel') }),
   }, Panel))
 
   // The left-sidebar row, above the host's "More" button.

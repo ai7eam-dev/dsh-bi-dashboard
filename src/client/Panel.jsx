@@ -111,7 +111,7 @@ function Skeleton({ t }) {
   )
 }
 
-export function Panel({ t }) {
+export function Panel({ t, onMounted }) {
   useStyles()
   const theme = useTheme()
   const [view, setView] = useState(null)
@@ -119,6 +119,14 @@ export function Panel({ t }) {
   const [activeId, setActiveId] = useState(null)
   const [busy, setBusy] = useState(false)
   const mounted = useRef(true)
+  const reported = useRef(false)
+
+  // Liveness probe: tell the host the panel really mounted (see src/client/index.jsx).
+  useEffect(() => {
+    if (reported.current || typeof onMounted !== 'function') return
+    reported.current = true
+    try { onMounted() } catch { /* never break the panel for a probe */ }
+  })
 
   const tick = useCallback(async () => {
     try {

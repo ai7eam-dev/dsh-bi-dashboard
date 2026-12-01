@@ -126,8 +126,9 @@ export function registerRoutes({ ctx, store, refresher, config }) {
     // other way to tell a rejected `dsh.client` entry from an unloaded module.
     post('/api/bi-dashboard/diag', async () => {
       const registry = ctx.get('clientModules')
+      const probe = store.state.client ?? null
       if (registry === undefined || typeof registry.graph !== 'function') {
-        return { graph: null, reason: 'clientModules service is unavailable in this composition' }
+        return { graph: null, probe, reason: 'clientModules service is unavailable in this composition' }
       }
       const graph = registry.graph()
       const entries = (graph?.entries ?? []).map((entry) => entry.id)
@@ -135,7 +136,24 @@ export function registerRoutes({ ctx, store, refresher, config }) {
         bundle: entries.includes('dsh-bi-dashboard'),
         entries,
         rev: graph?.rev ?? null,
+        probe,
       }
+    }),
+
+    // Browser liveness probe: records that the bundle executed and whether the
+    // panel actually mounted. Filled in by src/client/index.jsx.
+    post('/api/bi-dashboard/hello', async (body) => {
+      const phase = body?.phase === 'panel' ? 'panel' : 'apply'
+      await store.mutate((state) => {
+        const now = Date.now()
+        const client = state.client ?? {}
+        state.client = {
+          ...client,
+          href: typeof body?.href === 'string' ? body.href.slice(0, 300) : client.href,
+          ...(phase === 'apply' ? { applyAt: now } : { panelAt: now }),
+        }
+      })
+      return { recorded: phase }
     }),
   ]
 
