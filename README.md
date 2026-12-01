@@ -19,6 +19,20 @@ npm test          # 22 个用例
 
 在 DSH 的插件页「添加插件」选择本目录即可；已安装时该目录是链接的，改 host 代码会热重载，改 client 代码需要 `npm run build` 再刷新页面。
 
+## 长什么样
+
+左栏常驻入口「数据看板」，点开是多标签的仪表盘工作区：
+
+![面板](docs/images/panel-light.png)
+
+第二块示例看板覆盖饼/环/面积/条形/散点/说明文字：
+
+![渠道看板](docs/images/panel-channel.png)
+
+窄屏（≤720px）自动单列：
+
+![窄屏](docs/images/panel-narrow.png)
+
 ## 文档
 
 - [`docs/DETAIL.md`](docs/DETAIL.md) — 用法、数据源、边界、常见问题（插件详情页展示的就是它）

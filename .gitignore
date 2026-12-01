@@ -7,3 +7,4 @@ Thumbs.db
 harness/app.js
 harness/fixture.js
 harness/shot-*.png
+!docs/images/*.png
