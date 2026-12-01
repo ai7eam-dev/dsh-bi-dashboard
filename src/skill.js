@@ -52,10 +52,26 @@ export const SKILL_CONTENT = `# 数据看板（BI dashboard）
 
 脚本的 **stdout 就是数据**，支持 CSV / JSON / NDJSON。约定：
 
-1. 写在 \`<workspace>/dashboard-collectors/<名字>.mjs\`，用 \`node\` 运行；
+1. **路径一律写绝对路径**。宿主的 workspace 服务不是每个构建都暴露，相对路径会被解析到应用目录而不是你的工作区，最后报一个很难懂的 ENOENT；
 2. 只输出数据，不要把日志打到 stdout（日志走 stderr）；
 3. 用 **bash 工具先跑一遍**，确认输出是干净的表；
-4. 再注册：\`{ kind: 'script', config: { scriptPath: '<绝对路径>', format: 'csv' } }\`。
+4. 再注册：\`{ kind: 'script', config: { scriptPath: '<脚本绝对路径>', format: 'csv' } }\`。
+
+**运行时不一定是 Node**。用 Python / 虚拟环境 / 其它解释器时，用 \`config.command\` 指定解释器绝对路径：
+
+\`\`\`jsonc
+{
+  "kind": "script",
+  "config": {
+    "scriptPath": "E:/my-project/collectors/sndk.py",      // 脚本本身，绝对路径
+    "command": "E:/my-project/.venv/Scripts/python.exe",   // 解释器，绝对路径
+    "format": "csv",
+    "args": []                                             // 可选；省略时默认把 scriptPath 当唯一参数
+  }
+}
+\`\`\`
+
+\`config.cwd\` 可选，省略时用脚本所在目录。
 
 模板：
 
