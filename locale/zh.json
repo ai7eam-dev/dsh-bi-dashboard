@@ -1,0 +1,46 @@
+{
+  "meta": {
+    "title": "数据看板",
+    "description": "跟 agent 说一声要盯什么数据：它自己配好数据源、刷新周期和图表，你每天在左侧栏看结果。",
+    "detail": "docs/DETAIL.md"
+  },
+  "title": "数据看板",
+  "empty": {
+    "title": "还没有看板",
+    "body": "在对话里跟 agent 说，例如：“把 D:/data/prices.csv 做成看板，价格用折线图，各厂商销量用柱状图，其它你自己定。”",
+    "hint": "agent 建好后会自动出现在这里。"
+  },
+  "tabs": {
+    "new": "新建看板",
+    "more": "更多看板"
+  },
+  "card": {
+    "empty": "暂无数据",
+    "stale": "数据可能已过期",
+    "truncated": "已截断",
+    "rows": "{count} 行"
+  },
+  "source": {
+    "file": "文件",
+    "sqlite": "SQLite",
+    "http": "HTTP",
+    "script": "脚本"
+  },
+  "freshness": {
+    "never": "从未刷新",
+    "justNow": "刚刚更新",
+    "minutes": "{count} 分钟前更新",
+    "hours": "{count} 小时前更新",
+    "days": "{count} 天前更新",
+    "next": "下次 {time}"
+  },
+  "actions": {
+    "refresh": "立即刷新",
+    "retry": "重试"
+  },
+  "status": {
+    "ok": "正常",
+    "stale": "已过期",
+    "error": "刷新失败"
+  }
+}

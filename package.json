@@ -1,0 +1,48 @@
+{
+  "name": "dsh-bi-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent-driven BI dashboards for DeepSeek Harness: tell the agent what to chart, it builds the data pipeline and the charts, you read them every day.",
+  "icon": "icon.svg",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "src",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "locale",
+    "docs",
+    "icon.svg",
+    "package.json"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": ">=0.2.2-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "echarts": "^5.5.1",
+    "esbuild": "^0.25.0"
+  }
+}

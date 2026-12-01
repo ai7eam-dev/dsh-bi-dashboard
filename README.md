@@ -1,0 +1,37 @@
+# dsh-bi-dashboard
+
+Agent-driven BI dashboards for DeepSeek Harness — tell the agent what to watch, it builds the data pipeline and the charts, and you read them in the left sidebar every day.
+
+给 DeepSeek Harness 用的 BI 看板：跟 agent 说一句要盯什么数据，它自己配数据源、刷新周期和图表，你每天在左侧栏看结果。
+
+## 状态
+
+M0 + M1 已实现：左栏入口、多标签面板、四种数据源、九种图型、9 个 agent 工具、内嵌 skill。
+拖拽编辑、热力图/漏斗/桑基、agent 定时刷新模式、SSR 预览图仍是后续工作（见 `docs/DESIGN.md`）。
+
+## 安装 / 开发
+
+```bash
+npm install
+npm run build     # src/client/** -> lib/client.js
+npm test          # 22 个用例
+```
+
+在 DSH 的插件页「添加插件」选择本目录即可；已安装时该目录是链接的，改 host 代码会热重载，改 client 代码需要 `npm run build` 再刷新页面。
+
+## 文档
+
+- [`docs/DETAIL.md`](docs/DETAIL.md) — 用法、数据源、边界、常见问题（插件详情页展示的就是它）
+- [`docs/DESIGN.md`](docs/DESIGN.md) — 架构、关键决策、数据模型、后续路线
+
+## 目录
+
+```
+src/            host（Cordis 插件：store / refresh / routes / tools / skill / datasource）
+src/client/     浏览器半边（React + ECharts，构建成单文件 lib/client.js）
+test/           node --test：单元 + 集成 + bundle 冒烟
+```
+
+## 许可
+
+个人项目，未声明开源许可；正式发布前补 LICENSE。

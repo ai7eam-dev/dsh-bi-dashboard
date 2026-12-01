@@ -1,0 +1,167 @@
+// End-to-end host test with a fake Cordis context: real store, real refresh
+// engine, real tools, real adapters. Only the host services are stubbed.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { mkdtemp, writeFile, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { apply } from '../src/index.js'
+import { buildView } from '../src/view.js'
+
+async function harness() {
+  const root = await mkdtemp(join(tmpdir(), 'bid-'))
+  const tools = new Map()
+  const ctx = {
+    logger: { info() {}, warn() {}, error() {}, debug() {} },
+    get(name) {
+      if (name === 'dshHomePath') return (...parts) => join(root, ...parts)
+      if (name === 'tools') return { register: (definition) => { tools.set(definition.name, definition); return () => tools.delete(definition.name) } }
+      if (name === 'workingDirectory') return { get: () => root }
+      return undefined
+    },
+    effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
+    inject(names, fn) { if (names.includes('webServer') || names.includes('skills')) return () => {}; return fn(ctx) },
+  }
+  await apply(ctx, { allowRoots: [root], allowScriptSources: true })
+  return { root, tools, dataDir: join(root, 'bi-dashboard') }
+}
+
+test('apply registers the agent tool surface', async () => {
+  const { tools } = await harness()
+  for (const name of ['dashboard_help', 'dashboard_list', 'dashboard_create', 'datasource_preview', 'card_add', 'card_edit', 'datasource_refresh', 'dashboard_open', 'dashboard_delete']) {
+    assert.ok(tools.has(name), `${name} should be registered`)
+  }
+})
+
+test('dashboard_create goes from a CSV file to chart-ready rows', async () => {
+  const { root, tools } = await harness()
+  const csv = 'date,vendor,price\n2026-11-28,acme,3.1\n2026-11-28,other,2.0\n2026-11-29,acme,3.4\n2026-11-30,acme,3.9\n'
+  const file = join(root, 'prices.csv')
+  await writeFile(file, csv)
+
+  const created = await tools.get('dashboard_create').execute({
+    title: 'DRAM 现货价',
+    description: '每日收盘价',
+    dataSource: { kind: 'file', config: { path: file }, retention: { mode: 'replace' }, refresh: { mode: 'manual' } },
+    cards: [
+      { title: '价格走势', viz: 'line', query: { dimensions: ['date'], metrics: [{ field: 'price', agg: 'avg' }], timeBucket: 'day' } },
+      { title: '各厂商均价', viz: 'bar', query: { dimensions: ['vendor'], metrics: [{ field: 'price', agg: 'avg' }] } },
+      { title: '样本数', viz: 'kpi', query: { metrics: [{ agg: 'count' }] } },
+    ],
+  })
+
+  assert.equal(created.ok, true, JSON.stringify(created.error ?? created.warnings))
+  assert.equal(created.rows, 4)
+  assert.equal(created.cards.length, 3)
+  assert.deepEqual(created.columns.map((c) => c.name).sort(), ['date', 'price', 'vendor'])
+  assert.equal(created.columns.find((c) => c.name === 'price').type, 'number')
+
+  // the view the panel renders
+  const { createStore } = await import('../src/store.js')
+  const store = createStore({ dir: join(root, 'bi-dashboard'), logger: ctx_logger(), limits: { maxRows: 1000, maxBytes: 1e7 } })
+  await store.load()
+  const view = await buildView(store)
+  assert.equal(view.dashboards.length, 1)
+  const board = view.dashboards[0]
+  assert.equal(board.cards.length, 3)
+  const line = board.cards.find((c) => c.viz === 'line')
+  assert.deepEqual(line.data.rows.map((r) => r.date), ['2026-11-28', '2026-11-29', '2026-11-30'])
+  assert.equal(line.data.rows[2].avg_price, 3.9)
+  const bar = board.cards.find((c) => c.viz === 'bar')
+  assert.deepEqual(bar.data.rows.map((r) => r.vendor), ['acme', 'other'])
+  const kpi = board.cards.find((c) => c.viz === 'kpi')
+  assert.equal(kpi.data.rows[0].count, 4)
+  assert.equal(board.status.rows, 4)
+})
+
+function ctx_logger() {
+  return { info() {}, warn() {}, error() {}, debug() {} }
+}
+
+test('warnings name the offending field', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'x.csv')
+  await writeFile(file, 'date,value\n2026-11-01,1\n2026-11-02,2\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'bad card',
+    dataSource: { kind: 'file', config: { path: file } },
+    cards: [{ title: 'x', viz: 'line', query: { dimensions: ['nope'], metrics: [{ field: 'value', agg: 'sum' }] } }],
+  })
+  assert.equal(created.ok, true)
+  assert.ok(created.warnings.some((w) => w.includes('nope')), created.warnings.join('\n'))
+})
+
+test('retention append accumulates a time series', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'point.csv')
+  await writeFile(file, 'price\n3.1\n')
+
+  const created = await tools.get('dashboard_create').execute({
+    title: 'point in time',
+    dataSource: { kind: 'file', config: { path: file }, retention: { mode: 'append' }, refresh: { mode: 'manual' } },
+    cards: [],
+  })
+  assert.equal(created.ok, true)
+
+  await writeFile(file, 'price\n4.2\n')
+  const refreshed = await tools.get('datasource_refresh').execute({ dashboardId: created.dashboardId })
+  assert.equal(refreshed.ok, true)
+  assert.equal(refreshed.rows, 2, 'append keeps the first batch and adds the second')
+
+  const { createStore } = await import('../src/store.js')
+  const store = createStore({ dir: join(root, 'bi-dashboard'), logger: ctx_logger(), limits: { maxRows: 1000, maxBytes: 1e7 } })
+  await store.load()
+  const rows = await store.readRows(Object.keys(store.state.dataSources)[0])
+  assert.equal(rows.rows.length, 2)
+  assert.deepEqual(rows.rows.map((r) => r.price), ['3.1', '4.2'])
+  assert.ok(typeof rows.rows[0].__fetchedAt === 'number')
+})
+
+test('a collector script becomes the data source', async () => {
+  const { root, tools } = await harness()
+  const script = join(root, 'collect.mjs')
+  await writeFile(script, 'process.stdout.write("day,count\\n2026-11-30,7\\n")\n')
+
+  const created = await tools.get('dashboard_create').execute({
+    title: 'script source',
+    dataSource: { kind: 'script', config: { scriptPath: script, format: 'csv' }, refresh: { mode: 'manual' } },
+    cards: [{ title: 'count', viz: 'kpi', query: { metrics: [{ field: 'count', agg: 'sum' }] } }],
+  })
+  assert.equal(created.ok, true, JSON.stringify(created.error ?? created.warnings))
+  assert.equal(created.rows, 1)
+})
+
+test('a failing collector reports the exit code instead of throwing', async () => {
+  const { root, tools } = await harness()
+  const script = join(root, 'boom.mjs')
+  await writeFile(script, 'console.error("no data today"); process.exit(3)\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'broken',
+    dataSource: { kind: 'script', config: { scriptPath: script } },
+  })
+  assert.equal(created.ok, false)
+  assert.match(created.error.message, /code 3/)
+  assert.ok(created.dashboardId, 'the dashboard stays so the agent can repair the source')
+})
+
+test('paths outside the allowlist are refused', async () => {
+  const { tools } = await harness()
+  const preview = await tools.get('datasource_preview').execute({
+    dataSource: { kind: 'file', config: { path: 'C:/Windows/System32/drivers/etc/hosts' } },
+  })
+  assert.equal(preview.ok, false)
+  assert.match(preview.error.message, /allowed roots/)
+})
+
+test('state survives a reload', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'y.csv')
+  await writeFile(file, 'a,b\n1,2\n')
+  const created = await tools.get('dashboard_create').execute({ title: 'persisted', dataSource: { kind: 'file', config: { path: file } } })
+  assert.equal(created.ok, true)
+
+  const raw = JSON.parse(await readFile(join(root, 'bi-dashboard', 'state.json'), 'utf8'))
+  assert.equal(raw.dashboards.length, 1)
+  assert.equal(raw.dashboards[0].title, 'persisted')
+  assert.equal(Object.keys(raw.dataSources).length, 1)
+})

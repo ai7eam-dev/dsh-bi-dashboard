@@ -1,0 +1,130 @@
+// HTTP routes for the panel. Everything is POST + JSON on localhost; the body is
+// bounded, and every failure comes back as `{ ok: false, error }` rather than a
+// thrown handler (a throwing handler answers 400 with no detail).
+import { buildView, invalidate } from './view.js'
+
+const MAX_BODY = 1 << 20
+const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?$/i
+
+/**
+ * Refuse requests that arrive under a non-loopback authority.
+ *
+ * DSH's own /api fence is a prefix route; these are exact registrations, so they
+ * never pass through it. The desktop client reaches the host through an IPC
+ * bridge that carries no Host header, so a missing header is allowed; a Host
+ * that names a tunnel or a LAN address is not. Cross-origin writes are blocked
+ * separately by the JSON content type, which forces a CORS preflight that this
+ * route never answers.
+ */
+function admitted(request) {
+  const host = request.headers?.host
+  if (typeof host !== 'string' || host === '') return true
+  return LOOPBACK_HOST.test(host)
+}
+
+function readBody(request) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    let data = ''
+    request.setEncoding('utf8')
+    request.on('data', (chunk) => {
+      size += chunk.length
+      if (size > MAX_BODY) {
+        reject(new Error('request body too large'))
+        request.destroy()
+        return
+      }
+      data += chunk
+    })
+    request.on('end', () => resolve(data))
+    request.on('error', reject)
+  })
+}
+
+function sendJson(response, status, value) {
+  const body = JSON.stringify(value)
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  })
+  response.end(body)
+}
+
+/**
+ * @param {object} options
+ * @param {object} options.ctx
+ * @param {object} options.store
+ * @param {{ refresh: Function }} options.refresher
+ * @param {object} options.config
+ */
+export function registerRoutes({ ctx, store, refresher, config }) {
+  const web = ctx.get('webServer')
+  if (web === undefined || typeof web.register !== 'function') {
+    ctx.logger?.warn?.('bi-dashboard: no webServer service; the panel has no data route')
+    return () => {}
+  }
+
+  const post = (path, handler) => web.register({
+    kind: 'exact',
+    path,
+    handler: async (request, response) => {
+      if (request.method !== 'POST') {
+        response.writeHead(405, { allow: 'POST' })
+        response.end()
+        return
+      }
+      if (!admitted(request)) {
+        sendJson(response, 403, { ok: false, error: 'request came from an untrusted authority' })
+        return
+      }
+      try {
+        const raw = await readBody(request)
+        const body = raw.trim() === '' ? {} : JSON.parse(raw)
+        sendJson(response, 200, { ok: true, ...(await handler(body)) })
+      } catch (error) {
+        sendJson(response, 200, { ok: false, error: String(error?.message ?? error) })
+      }
+    },
+  })
+
+  const disposers = [
+    post('/api/bi-dashboard/state', async () => ({
+      view: await buildView(store, {
+        staleAfterMissedRuns: config.staleAfterMissedRuns,
+      }),
+    })),
+
+    post('/api/bi-dashboard/refresh', async (body) => {
+      const dashboard = store.dashboard(String(body.dashboardId ?? ''))
+      if (dashboard === undefined) throw new Error('unknown dashboard')
+      invalidate(dashboard.dataSourceId)
+      const result = await refresher.refresh(dashboard.dataSourceId, 'manual')
+      return { result }
+    }),
+
+    post('/api/bi-dashboard/delete', async (body) => {
+      const id = String(body.dashboardId ?? '')
+      const dashboard = store.dashboard(id)
+      if (dashboard === undefined) throw new Error('unknown dashboard')
+      await store.mutate((state) => {
+        state.dashboards = state.dashboards.filter((d) => d.id !== id)
+        if (state.focus?.dashboardId === id) state.focus = null
+        if (store.dashboardsOf(dashboard.dataSourceId).length === 0) delete state.dataSources[dashboard.dataSourceId]
+      })
+      return { deleted: id }
+    }),
+
+    // Acknowledge the agent's "open this board" request so it does not fight the user.
+    post('/api/bi-dashboard/focus', async (body) => {
+      const id = body.dashboardId === null ? null : String(body.dashboardId ?? '')
+      await store.mutate((state) => { state.focus = id === null ? null : { dashboardId: id, at: Date.now() } })
+      return { focus: state_focus(store) }
+    }),
+  ]
+
+  return () => { for (const dispose of disposers) dispose() }
+}
+
+function state_focus(store) {
+  return store.state.focus ?? null
+}

@@ -1,0 +1,19 @@
+# dsh-bi-dashboard bundle patch: inserts the host half (tools, routes, scheduler, skill).
+# The browser half loads through the package's `dsh.client` declaration and `./client` export.
+- insert:
+    - id: bi-dashboard
+      name: dsh-bi-dashboard
+      config:
+        # Directory allowlist for `file` data sources and collector scripts.
+        # Relative entries resolve against the session workspace; absolute entries are taken as-is.
+        allowRoots: []
+        # A collector script may run only when its data source explicitly opts in.
+        allowScriptSources: true
+        # Bounds that keep one oversized source from freezing the host.
+        maxRows: 200000
+        maxBytes: 52428800
+        # Refresh runtime.
+        refreshTimeoutMs: 60000
+        maxConcurrentRefreshes: 2
+        # Keep the panel honest when DSH was closed across several periods.
+        staleAfterMissedRuns: 2

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="BI dashboard">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0f172a"/>
+  <rect x="12" y="34" width="7" height="16" rx="2" fill="#38bdf8"/>
+  <rect x="23" y="24" width="7" height="26" rx="2" fill="#22d3ee"/>
+  <rect x="34" y="16" width="7" height="34" rx="2" fill="#34d399"/>
+  <path d="M46 42 L46 26 L52 26" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M46 38 L52 38" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M12 20 L20 20 L27 14 L38 18 L52 11" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.9"/>
+</svg>

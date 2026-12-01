@@ -1,0 +1,202 @@
+// Chart compilation: semantic spec + tidy rows -> ECharts option.
+//
+// This is where "视觉优秀" comes from. The agent never writes an ECharts option;
+// it names a visualisation and the fields, and this module applies one curated
+// preset per type so spacing, type sizes, legends, tooltips and number formats
+// stay consistent across every card.
+import { formatNumber } from './theme.js'
+
+const FONT = 12
+
+/** `sum_revenue` -> `revenue`; `avg_price` -> `price`. */
+export function metricLabel(metric) {
+  const match = /^(count|sum|avg|min|max|distinct)_(.+)$/.exec(metric)
+  return match === null ? metric : match[2]
+}
+
+export function metricSuffix(metric) {
+  const match = /^(count|sum|avg|min|max|distinct)_/.exec(metric)
+  if (match === null) return ''
+  return { count: ' 条数', sum: ' 合计', avg: ' 均值', min: ' 最小', max: ' 最大', distinct: ' 去重' }[match[1]] ?? ''
+}
+
+function axisCommon(theme) {
+  return {
+    axisLine: { lineStyle: { color: theme.border } },
+    axisTick: { show: false },
+    axisLabel: { color: theme.muted, fontSize: FONT },
+    splitLine: { lineStyle: { color: theme.border, type: 'dashed' } },
+  }
+}
+
+function baseOption(theme) {
+  return {
+    animationDuration: 320,
+    color: theme.palette,
+    textStyle: { fontFamily: 'inherit', color: theme.text, fontSize: FONT },
+    grid: { left: 8, right: 12, top: 28, bottom: 8, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: theme.bg,
+      borderColor: theme.border,
+      textStyle: { color: theme.text, fontSize: FONT },
+      axisPointer: { lineStyle: { color: theme.border } },
+      valueFormatter: (value) => formatNumber(value, theme.locale),
+    },
+    legend: {
+      show: false,
+      type: 'scroll',
+      top: 0,
+      left: 0,
+      itemWidth: 8,
+      itemHeight: 8,
+      textStyle: { color: theme.muted, fontSize: FONT },
+    },
+  }
+}
+
+function seriesFrom(rows, dimension, metric, type) {
+  return {
+    name: metricLabel(metric),
+    type,
+    data: rows.map((row) => row[metric]),
+    smooth: type === 'line',
+    showSymbol: rows.length <= 40,
+    symbolSize: 5,
+    lineStyle: { width: 2 },
+    areaStyle: type === 'line' || type === 'area' ? { opacity: 0.12 } : undefined,
+    barMaxWidth: 26,
+    emphasis: { focus: 'series' },
+  }
+}
+
+function multiSeries(rows, dimension, metrics, type, theme, horizontal = false) {
+  const option = baseOption(theme)
+  const categories = rows.map((row) => String(row[dimension] ?? ''))
+  const legend = { ...option.legend, show: metrics.length > 0 }
+  const axis = axisCommon(theme)
+  if (horizontal) {
+    option.yAxis = { type: 'category', data: categories, inverse: true, ...axis, splitLine: { show: false } }
+    option.xAxis = { type: 'value', ...axis, axisLabel: { ...axis.axisLabel, formatter: (v) => formatNumber(v, theme.locale) } }
+  } else {
+    option.xAxis = { type: 'category', data: categories, ...axis, splitLine: { show: false } }
+    option.yAxis = { type: 'value', ...axis, axisLabel: { ...axis.axisLabel, formatter: (v) => formatNumber(v, theme.locale) } }
+  }
+  option.legend = legend
+  option.series = metrics.map((metric) => seriesFrom(rows, dimension, metric, type === 'area' ? 'line' : type))
+  if (type === 'bar' || type === 'hbar') {
+    for (const series of option.series) {
+      series.areaStyle = undefined
+      series.smooth = false
+    }
+  }
+  if (categories.length > 8) {
+    option.xAxis.axisLabel = { ...option.xAxis.axisLabel, rotate: horizontal ? 0 : 32 }
+  }
+  return option
+}
+
+function pieOption(rows, dimension, metric, theme, donut) {
+  const option = baseOption(theme)
+  option.tooltip = {
+    ...option.tooltip,
+    trigger: 'item',
+    formatter: (params) => `${params.marker}${params.name}  ${formatNumber(params.value, theme.locale)} (${params.percent}%)`,
+  }
+  option.legend = {
+    ...option.legend,
+    show: true,
+    orient: 'vertical',
+    right: 0,
+    top: 'middle',
+    itemGap: 10,
+    formatter: (name) => name.length > 14 ? `${name.slice(0, 13)}…` : name,
+  }
+  option.grid = undefined
+  option.series = [{
+    type: 'pie',
+    radius: donut ? ['42%', '68%'] : ['0%', '66%'],
+    center: ['38%', '52%'],
+    data: rows.map((row) => ({ name: String(row[dimension] ?? ''), value: row[metric] })),
+    label: { show: donut, position: 'center', formatter: () => metricLabel(metric) },
+    labelLine: { show: false },
+    emphasis: { scaleSize: 4 },
+    itemStyle: { borderColor: theme.bg, borderWidth: 2 },
+  }]
+  if (donut) {
+    option.series[0].label = { show: false }
+    option.graphic = undefined
+  }
+  return option
+}
+
+function scatterOption(rows, metrics, theme) {
+  const option = baseOption(theme)
+  const [xMetric, yMetric] = metrics
+  option.grid = { left: 8, right: 16, top: 20, bottom: 8, containLabel: true }
+  option.xAxis = {
+    type: 'value',
+    name: metricLabel(xMetric),
+    nameTextStyle: { color: theme.muted, fontSize: FONT },
+    ...axisCommon(theme),
+    axisLabel: { ...axisCommon(theme).axisLabel, formatter: (v) => formatNumber(v, theme.locale) },
+  }
+  option.yAxis = {
+    type: 'value',
+    name: metricLabel(yMetric),
+    nameTextStyle: { color: theme.muted, fontSize: FONT },
+    ...axisCommon(theme),
+    axisLabel: { ...axisCommon(theme).axisLabel, formatter: (v) => formatNumber(v, theme.locale) },
+  }
+  option.tooltip = {
+    ...option.tooltip,
+    trigger: 'item',
+    formatter: (params) => `${metricLabel(xMetric)} ${formatNumber(params.value[0], theme.locale)}<br/>${metricLabel(yMetric)} ${formatNumber(params.value[1], theme.locale)}`,
+  }
+  option.series = [{
+    type: 'scatter',
+    symbolSize: 8,
+    data: rows.map((row) => [row[xMetric], row[yMetric]]),
+    itemStyle: { opacity: 0.75 },
+  }]
+  return option
+}
+
+/**
+ * Build the ECharts option for a card, or null when the card is not an ECharts
+ * visualisation (table, kpi, markdown) or has no data.
+ * @param {object} card
+ * @param {object} theme
+ */
+export function buildOption(card, theme) {
+  const data = card.data ?? {}
+  const rows = Array.isArray(data.rows) ? data.rows : []
+  if (rows.length === 0) return null
+  const dimensions = Array.isArray(data.dimensions) ? data.dimensions : []
+  const metrics = Array.isArray(data.metrics) ? data.metrics : []
+  const dimension = dimensions[0]
+
+  switch (card.viz) {
+    case 'line':
+    case 'area':
+      return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimension, metrics, card.viz, theme)
+    case 'bar':
+      return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimension, metrics, 'bar', theme)
+    case 'hbar':
+      return metrics.length === 0 || dimension === undefined ? null : multiSeries(rows, dimension, metrics.slice(0, 1), 'bar', theme, true)
+    case 'pie':
+      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, false)
+    case 'donut':
+      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, true)
+    case 'scatter':
+      return metrics.length < 2 ? null : scatterOption(rows, metrics, theme)
+    default:
+      return null
+  }
+}
+
+/** Total width/height the card should give the canvas: 12-col grid, 4 rows minimum. */
+export function canvasHeight(layout) {
+  const rows = Math.max(3, layout?.h ?? 4)
+  return Math.max(140, rows * 44 - 24)
+}

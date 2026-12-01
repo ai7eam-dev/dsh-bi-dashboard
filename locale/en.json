@@ -1,0 +1,46 @@
+{
+  "meta": {
+    "title": "BI dashboard",
+    "description": "Tell the agent what to chart: it builds the data source, the refresh schedule and the charts, then you read them in the left sidebar every day.",
+    "detail": "docs/DETAIL.md"
+  },
+  "title": "BI dashboard",
+  "empty": {
+    "title": "No dashboards yet",
+    "body": "Ask the agent in a conversation, for example: \"Make a dashboard from D:/data/prices.csv — the price over time as a line chart, the volume by vendor as a bar chart, the rest is up to you.\"",
+    "hint": "The dashboard appears here as soon as the agent creates it."
+  },
+  "tabs": {
+    "new": "New dashboard",
+    "more": "More dashboards"
+  },
+  "card": {
+    "empty": "No data yet",
+    "stale": "Data may be out of date",
+    "truncated": "Truncated",
+    "rows": "{count} rows"
+  },
+  "source": {
+    "file": "File",
+    "sqlite": "SQLite",
+    "http": "HTTP",
+    "script": "Script"
+  },
+  "freshness": {
+    "never": "Never refreshed",
+    "justNow": "Updated just now",
+    "minutes": "Updated {count} min ago",
+    "hours": "Updated {count} h ago",
+    "days": "Updated {count} d ago",
+    "next": "next {time}"
+  },
+  "actions": {
+    "refresh": "Refresh now",
+    "retry": "Retry"
+  },
+  "status": {
+    "ok": "Healthy",
+    "stale": "Stale",
+    "error": "Failed"
+  }
+}
