@@ -48,6 +48,7 @@ cards: 4  tabs: 2
 
 - 单元：CSV/TSV 解析、类型推断、聚合引擎、时间分桶、调度计算、定义校验、路径白名单、私网判定、图表预设（含二维拆系列、双轴、饼/环图例按宽分档）
 - 集成：假 Cordis 上下文里跑真 store / 真刷新引擎 / 真工具 —— 建板→出数、字段告警、append 累积、脚本采集与失败退出码、`card_add`/`card_edit`/`dashboard_open`、栅格排布、状态落盘、路径越界拒绝
+- 适配器：起真实 HTTP 服务验证 JSON/CSV 取数与行数上限、非 2xx 报错、回环地址默认拒绝；用真实 SQLite 文件验证只读 SELECT、聚合结果、以及拒绝非只读语句
 - 契约：client bundle 导出形状与两个槽位注册
 
 ## 5. 视觉验收
@@ -64,6 +65,6 @@ cards: 4  tabs: 2
 ## 6. 未覆盖
 
 - **agent 真实调用**：工具经 `ctx.tools.register` 注册、形状与 dsh-ops 一致、在假上下文里全部跑通，但没有让真模型在真会话里调过一次。建议首次使用时观察一次 `dashboard_create` 的返回。
-- **SQLite**：`node:sqlite` 在本机 Node 22.18 可用，但 DSH 的 Electron 运行时是否编入未实测；代码做了特性探测并回退到 `sqlite3` CLI。
+- **SQLite 在 Electron 运行时**：本机 Node 22.18 的 `node:sqlite` 已实测通过（建表、聚合查询都跑通），但 DSH 的 Electron 是否编入该模块未实测；代码做了特性探测，没有时回退到 `sqlite3` CLI，两者都没有会给出明确报错。
 - **agent 定时刷新**（`refresh.mode: 'agent'`）：设计已定，未实现，属 M4。
 - **拖拽编辑、热力图/漏斗/桑基**：属 M2/M5。
