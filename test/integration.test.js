@@ -214,6 +214,28 @@ test('card_add, card_edit and dashboard_open drive the same dashboard', async ()
   assert.equal(store.state.dashboards[0].cards.length, 2)
 })
 
+test('deleting a dashboard also removes its snapshot and data source', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'gone.csv')
+  await writeFile(file, 'a\n1\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'to delete',
+    dataSource: { kind: 'file', config: { path: file } },
+  })
+  assert.equal(created.ok, true)
+  const snapshotDir = join(root, 'bi-dashboard', 'snapshots', created.dataSource.id)
+  const { existsSync } = await import('node:fs')
+  assert.equal(existsSync(snapshotDir), true, 'the snapshot exists after creation')
+
+  const deleted = await tools.get('dashboard_delete').execute({ dashboardId: created.dashboardId })
+  assert.equal(deleted.ok, true)
+  assert.equal(deleted.dataSourceRemoved, true)
+  assert.equal(existsSync(snapshotDir), false, 'no orphan snapshot is left behind')
+
+  const list = await tools.get('dashboard_list').execute({})
+  assert.equal(list.dashboards.length, 0)
+})
+
 test('a layout-less card is placed on the 12-column grid', async () => {
   const { root, tools } = await harness()
   const file = join(root, 'grid.csv')

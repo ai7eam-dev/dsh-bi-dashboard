@@ -106,12 +106,18 @@ export function registerRoutes({ ctx, store, refresher, config }) {
       const id = String(body.dashboardId ?? '')
       const dashboard = store.dashboard(id)
       if (dashboard === undefined) throw new Error('unknown dashboard')
+      const dataSourceId = dashboard.dataSourceId
+      let droppedSource = false
       await store.mutate((state) => {
         state.dashboards = state.dashboards.filter((d) => d.id !== id)
         if (state.focus?.dashboardId === id) state.focus = null
-        if (store.dashboardsOf(dashboard.dataSourceId).length === 0) delete state.dataSources[dashboard.dataSourceId]
+        if (!state.dashboards.some((d) => d.dataSourceId === dataSourceId)) {
+          delete state.dataSources[dataSourceId]
+          droppedSource = true
+        }
       })
-      return { deleted: id }
+      if (droppedSource) await store.removeSnapshot(dataSourceId)
+      return { deleted: id, dataSourceRemoved: droppedSource }
     }),
 
     // Acknowledge the agent's "open this board" request so it does not fight the user.

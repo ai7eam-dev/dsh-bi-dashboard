@@ -453,12 +453,20 @@ export function registerTools({ ctx, store, refresher, config }) {
     async execute(args) {
       const dashboard = store.dashboard(String(args?.dashboardId ?? ''))
       if (dashboard === undefined) return fail('unknown dashboardId; call dashboard_list')
+      const dataSourceId = dashboard.dataSourceId
+      let droppedSource = false
       await store.mutate((state) => {
         state.dashboards = state.dashboards.filter((d) => d.id !== dashboard.id)
         if (state.focus?.dashboardId === dashboard.id) state.focus = null
-        if (!state.dashboards.some((d) => d.dataSourceId === dashboard.dataSourceId)) delete state.dataSources[dashboard.dataSourceId]
+        if (!state.dashboards.some((d) => d.dataSourceId === dataSourceId)) {
+          delete state.dataSources[dataSourceId]
+          droppedSource = true
+        }
       })
-      return { ok: true, deleted: dashboard.id, title: dashboard.title }
+      // The rows and any collector live under the data source, so a board that
+      // owned the source must not leave the snapshot behind.
+      if (droppedSource) await store.removeSnapshot(dataSourceId)
+      return { ok: true, deleted: dashboard.id, title: dashboard.title, dataSourceRemoved: droppedSource }
     },
   })
 

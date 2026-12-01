@@ -5,7 +5,7 @@
 // `meta.json` beside it for the refresh bookkeeping. Writes are serialized and
 // land through a temp file + rename, so a crash mid-write cannot truncate the
 // live file.
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { newId } from './ids.js'
 
@@ -216,6 +216,13 @@ export function createStore({ dir, logger, limits }) {
     await writeFileAtomic(paths.meta, JSON.stringify({ revision: 0, rows: 0 }, null, 2))
   }
 
+  /** Delete the snapshot directory of a removed data source (no orphan files left behind). */
+  async function removeSnapshot(dataSourceId) {
+    rowCache.delete(dataSourceId)
+    await rm(snapshotPaths(dataSourceId).base, { recursive: true, force: true })
+    await rm(scriptDir(dataSourceId), { recursive: true, force: true })
+  }
+
   function onChange(listener) {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -240,6 +247,7 @@ export function createStore({ dir, logger, limits }) {
     readRows,
     writeSnapshot,
     dropSnapshot,
+    removeSnapshot,
     onChange,
     notify,
     newId,
