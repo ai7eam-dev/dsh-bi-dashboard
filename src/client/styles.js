@@ -4,38 +4,66 @@ export const STYLE_ID = 'dsh-bi-dashboard-style'
 
 export const CSS = `
 .bid-root { display:flex; flex-direction:column; height:100%; min-height:0; color:var(--dsw-alias-label-primary,#0f172a); background:var(--dsw-alias-bg-layer-1,transparent); }
-.bid-header { display:flex; align-items:center; gap:8px; padding:10px 14px 8px; border-bottom:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); }
-.bid-tabs { display:flex; gap:4px; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; flex:1; min-width:0; }
-.bid-tab { flex:0 0 auto; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:6px 10px; border-radius:8px; border:1px solid transparent; background:transparent; color:var(--dsw-alias-label-secondary,#64748b); font-size:12px; line-height:18px; cursor:pointer; }
+
+/* Header: tabs on the left, one action on the right. */
+.bid-header { display:flex; align-items:center; gap:8px; padding:10px 16px 8px; border-bottom:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); }
+.bid-tabs { display:flex; gap:2px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; flex:1; min-width:0; }
+.bid-tabs::-webkit-scrollbar { display:none; }
+.bid-tab { position:relative; flex:0 0 auto; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:7px 12px 9px; border:0; border-radius:8px; background:transparent; color:var(--dsw-alias-label-secondary,#64748b); font-size:13px; line-height:18px; cursor:pointer; }
 .bid-tab:hover { background:var(--dsw-alias-interactive-bg-hover,rgba(15,23,42,.05)); color:var(--dsw-alias-label-primary,#0f172a); }
-.bid-tab[aria-selected="true"] { background:var(--dsw-alias-interactive-bg-hover,rgba(15,23,42,.05)); color:var(--dsw-alias-label-primary,#0f172a); border-color:var(--dsw-alias-border-l3,rgba(15,23,42,.12)); font-weight:600; }
+.bid-tab[aria-selected="true"] { color:var(--dsw-alias-label-primary,#0f172a); font-weight:600; }
+.bid-tab[aria-selected="true"]::after { content:""; position:absolute; left:12px; right:12px; bottom:2px; height:2px; border-radius:2px; background:var(--dsw-alias-state-business-primary,#3b82f6); }
 .bid-tab:focus-visible { outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6); outline-offset:1px; }
+
 .bid-actions { display:flex; align-items:center; gap:6px; flex:0 0 auto; }
-.bid-btn { display:inline-flex; align-items:center; gap:4px; height:26px; padding:0 8px; border-radius:6px; border:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); background:transparent; color:var(--dsw-alias-label-secondary,#64748b); font-size:12px; cursor:pointer; }
+.bid-btn { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 10px; border-radius:7px; border:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); background:transparent; color:var(--dsw-alias-label-secondary,#64748b); font-size:12px; cursor:pointer; transition:background .15s ease,color .15s ease; }
 .bid-btn:hover { background:var(--dsw-alias-interactive-bg-hover,rgba(15,23,42,.05)); color:var(--dsw-alias-label-primary,#0f172a); }
-.bid-btn:disabled { opacity:.5; cursor:default; }
-.bid-meta { display:flex; align-items:center; gap:8px; padding:6px 14px; font-size:11px; color:var(--dsw-alias-label-tertiary,#94a3b8); border-bottom:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); }
-.bid-badge { padding:1px 6px; border-radius:999px; border:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); }
-.bid-body { flex:1; min-height:0; overflow:auto; padding:12px 14px 24px; }
-.bid-grid { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:12px; }
-.bid-card { grid-column:span 6; display:flex; flex-direction:column; min-width:0; padding:10px 12px 8px; border-radius:10px; border:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); background:var(--dsw-alias-bg-layer-1,#fff); }
-.bid-card-head { display:flex; align-items:center; gap:6px; margin-bottom:4px; }
-.bid-card-title { flex:1; min-width:0; margin:0; font-size:12px; font-weight:600; line-height:18px; color:var(--dsw-alias-label-primary,#0f172a); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.bid-dot { width:6px; height:6px; border-radius:50%; background:var(--dsw-alias-state-business-primary,#3b82f6); opacity:.55; flex:0 0 auto; }
-.bid-canvas { width:100%; }
-.bid-empty { display:flex; align-items:center; justify-content:center; min-height:120px; font-size:12px; color:var(--dsw-alias-label-tertiary,#94a3b8); border:1px dashed var(--dsw-alias-border-l3,rgba(15,23,42,.12)); border-radius:8px; }
-.bid-table-wrap { overflow:auto; max-height:340px; }
-.bid-table { width:100%; border-collapse:collapse; font-size:12px; }
-.bid-table th { position:sticky; top:0; text-align:left; font-weight:600; color:var(--dsw-alias-label-secondary,#64748b); background:var(--dsw-alias-bg-layer-1,#fff); border-bottom:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); padding:4px 8px; }
-.bid-table td { padding:4px 8px; border-bottom:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.06)); color:var(--dsw-alias-label-primary,#0f172a); }
-.bid-table td.bid-num { text-align:right; font-variant-numeric:tabular-nums; }
-.bid-kpi { display:flex; flex-wrap:wrap; gap:16px; padding:8px 2px 12px; }
-.bid-kpi-value { font-size:26px; line-height:32px; font-weight:650; letter-spacing:-.01em; font-variant-numeric:tabular-nums; }
-.bid-kpi-label { font-size:11px; color:var(--dsw-alias-label-tertiary,#94a3b8); margin-top:2px; }
-.bid-note { font-size:12px; line-height:20px; color:var(--dsw-alias-label-secondary,#64748b); white-space:pre-wrap; }
-.bid-empty-state { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; height:100%; padding:32px 24px; text-align:center; }
-.bid-empty-title { font-size:14px; font-weight:600; }
-.bid-empty-body { max-width:420px; font-size:12px; line-height:20px; color:var(--dsw-alias-label-secondary,#64748b); }
-.bid-empty-hint { font-size:11px; color:var(--dsw-alias-label-tertiary,#94a3b8); }
-.bid-error { margin:12px 14px; padding:8px 10px; border-radius:8px; font-size:12px; color:#b91c1c; background:rgba(239,68,68,.08); }
+.bid-btn:disabled { opacity:.45; cursor:default; }
+
+/* Metadata strip: quiet, one line, wrapped. */
+.bid-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; padding:7px 16px; font-size:11.5px; line-height:16px; color:var(--dsw-alias-label-tertiary,#94a3b8); border-bottom:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); }
+.bid-meta > * + * { position:relative; padding-left:10px; }
+.bid-meta > * + *::before { content:""; position:absolute; left:0; top:50%; width:3px; height:3px; margin-top:-1.5px; border-radius:50%; background:currentColor; opacity:.5; }
+.bid-badge { padding:1px 7px; border-radius:999px; border:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); color:var(--dsw-alias-label-secondary,#64748b); }
+.bid-warn { color:#b45309; }
+.bid-danger { color:#b91c1c; }
+
+.bid-body { flex:1; min-height:0; overflow:auto; padding:14px 16px 28px; }
+.bid-grid { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:12px; align-items:stretch; }
+.bid-cell { grid-column:span var(--bid-span,6); min-width:0; display:flex; }
+/* A docked panel is often narrow; below 720px every card takes the full row. */
+@media (max-width:720px) { .bid-cell { grid-column:span 12; } }
+
+/* Cards: one surface, a hairline border, and just enough shadow to lift them. */
+.bid-card { width:100%; min-width:0; overflow:hidden; display:flex; flex-direction:column; min-height:0; padding:12px 14px 10px; border-radius:12px; border:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); background:var(--dsw-alias-bg-layer-1,#fff); box-shadow:0 1px 2px rgba(15,23,42,.04); transition:box-shadow .16s ease,border-color .16s ease; }
+.bid-card:hover { box-shadow:0 2px 10px rgba(15,23,42,.07); }
+.bid-card-head { display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+.bid-card-title { flex:1; min-width:0; margin:0; font-size:12.5px; font-weight:600; line-height:18px; color:var(--dsw-alias-label-primary,#0f172a); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bid-dot { flex:0 0 auto; width:6px; height:6px; border-radius:50%; background:var(--dsw-alias-label-tertiary,#94a3b8); }
+.bid-dot[data-state="error"] { background:#ef4444; }
+
+.bid-canvas { width:100%; min-width:0; }
+.bid-empty { display:flex; align-items:center; justify-content:center; min-height:120px; padding:16px; font-size:12px; color:var(--dsw-alias-label-tertiary,#94a3b8); text-align:center; border:1px dashed var(--dsw-alias-border-l3,rgba(15,23,42,.12)); border-radius:9px; }
+
+/* Table: sticky header, tabular numerals, right-aligned measures. */
+.bid-table-wrap { overflow:auto; border-radius:9px; scrollbar-width:thin; -webkit-mask-image:linear-gradient(to bottom, #000 calc(100% - 12px), transparent); mask-image:linear-gradient(to bottom, #000 calc(100% - 12px), transparent); }
+.bid-table { width:100%; border-collapse:separate; border-spacing:0; font-size:12px; }
+.bid-table th { position:sticky; top:0; z-index:1; text-align:left; font-weight:600; color:var(--dsw-alias-label-secondary,#64748b); background:var(--dsw-alias-bg-layer-1,#fff); border-bottom:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.12)); padding:6px 10px; white-space:nowrap; }
+.bid-table td { padding:5px 10px; border-bottom:1px solid var(--dsw-alias-border-l3,rgba(15,23,42,.06)); color:var(--dsw-alias-label-primary,#0f172a); white-space:nowrap; }
+.bid-table tr:last-child td { border-bottom:0; }
+.bid-table tbody tr:hover td { background:var(--dsw-alias-interactive-bg-hover,rgba(15,23,42,.03)); }
+.bid-table .bid-num { text-align:right; font-variant-numeric:tabular-nums; }
+
+/* KPI: the number is the card, centred in whatever height the row gives it. */
+.bid-kpi { flex:1; display:flex; flex-wrap:wrap; align-items:center; gap:22px; padding:8px 2px 10px; }
+.bid-kpi-value { font-size:30px; line-height:36px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.bid-kpi-label { margin-top:2px; font-size:11.5px; color:var(--dsw-alias-label-tertiary,#94a3b8); }
+.bid-note { font-size:12.5px; line-height:20px; color:var(--dsw-alias-label-secondary,#64748b); white-space:pre-wrap; }
+
+/* Empty / error states. */
+.bid-empty-state { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; height:100%; padding:40px 24px; text-align:center; }
+.bid-empty-title { font-size:15px; font-weight:600; }
+.bid-empty-body { max-width:440px; font-size:12.5px; line-height:21px; color:var(--dsw-alias-label-secondary,#64748b); }
+.bid-empty-hint { font-size:11.5px; color:var(--dsw-alias-label-tertiary,#94a3b8); }
+.bid-error { margin:12px 16px; padding:9px 12px; border-radius:9px; font-size:12px; color:#b91c1c; background:rgba(239,68,68,.08); }
 `

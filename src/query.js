@@ -229,7 +229,9 @@ export function runQuery(rows, query = {}, options = {}) {
 
   const sortMetric = query.sort?.metric ?? metricKeys[0]
   const direction = query.sort?.direction === 'asc' ? 1 : -1
-  const isTimeDimension = dimensions.length === 1 && (query.timeField === dimensions[0] || bucket !== undefined)
+  // A time axis must stay chronological even when a second dimension splits the
+  // series: sorting by the measure first would hand the chart a shuffled x axis.
+  const isTimeDimension = dimensions.length >= 1 && (query.timeField === dimensions[0] || bucket !== undefined)
   if (isTimeDimension) out.sort((a, b) => String(a[dimensions[0]]).localeCompare(String(b[dimensions[0]])))
   else if (query.sort?.by === 'dimension') out.sort((a, b) => String(a[dimensions[0]] ?? '').localeCompare(String(b[dimensions[0]] ?? '')) * direction)
   else out.sort((a, b) => {

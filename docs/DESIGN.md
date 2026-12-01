@@ -88,11 +88,25 @@ Card { id, title, viz, query{dimensions[],metrics[],filter[],timeBucket,timeFiel
 ## 开发
 
 ```bash
-npm install          # 只有 esbuild + echarts（构建期）
-npm run build        # src/client/** -> lib/client.js（约 545 KiB）
-npm test             # node --test：28 个用例（单元 + 集成 + 预设 + bundle 冒烟）
+npm install          # 只有 esbuild + echarts（构建期）；harness 另需 react/react-dom
+npm run build        # src/client/** -> lib/client.js（约 548 KiB）
+npm test             # node --test：31 个用例（单元 + 集成 + 预设 + bundle 冒烟）
 node scripts/seed-demo.mjs   # 用 sample/dram-prices.csv 造一块示例看板（改完 host 代码后需在插件页关/开一次才重新读盘）
 ```
+
+### 不打开 DSH 也能看面板
+
+`harness/` 把真实的 `Panel` 组件挂在假数据上，用无头 Chrome 截图，改样式的循环不用碰正在跑的 DSH：
+
+```bash
+node scripts/make-fixture.mjs                    # 从 <DSH_HOME>/bi-dashboard 导出当前看板数据
+./node_modules/.bin/esbuild harness/main.jsx --bundle --outfile=harness/app.js \
+  --jsx=transform --platform=browser --format=iife --define:process.env.NODE_ENV='"production"'
+chrome --headless=new --window-size=980,780 --screenshot=harness/shot-light.png \
+  file:///.../harness/page.html                  # ?theme=dark 切换暗色
+```
+
+`harness/page.html` 里的 `--dsw-alias-*` 值取自 `@deepseek-ai/dsh-client-ui-theme`，所以配色与宿主一致；截图不能替代真机验证，但能稳定复现布局、字号、轴标签这类问题——第一版里"y 轴从 0 起把三条线压平""30 个日期标签糊成一团"就是在这里看出来的。
 
 安装：插件页 → 添加插件 → 选目录 `E:\DSH\dsh-bi-dashboard`（已装过会链接该目录，改完 host 代码由 HMR 重载，改完 client 代码要 `npm run build` 再刷新页面）。
 

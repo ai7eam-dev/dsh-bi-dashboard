@@ -39,10 +39,14 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "preview": "node scripts/preview.mjs",
+    "seed": "node scripts/seed-demo.mjs"
   },
   "devDependencies": {
     "echarts": "^5.5.1",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   }
 }

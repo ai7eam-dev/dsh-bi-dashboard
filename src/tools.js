@@ -72,7 +72,11 @@ function normalizeCard(input, fallbackTitle) {
       filter: asArray(query.filter).slice(0, 10),
       ...(typeof query.timeBucket === 'string' ? { timeBucket: query.timeBucket } : {}),
       ...(typeof query.timeField === 'string' ? { timeField: query.timeField } : {}),
-      ...(query.sort === undefined ? {} : { sort: query.sort }),
+      // A detail table is read top-down, so it keeps the dimension order; a chart
+      // reads best sorted by its measure.
+      ...(query.sort === undefined
+        ? (viz === 'table' ? { sort: { by: 'dimension', direction: 'asc' } } : {})
+        : { sort: query.sort }),
       limit: clamp(query.limit, 1, 400, 200),
     },
     layout: {

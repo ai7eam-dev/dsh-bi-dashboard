@@ -8,8 +8,9 @@ import { formatNumber } from './theme.js'
 
 const FONT = 12
 
-/** `sum_revenue` -> `revenue`; `avg_price` -> `price`. */
-export function metricLabel(metric) {
+/** `sum_revenue` -> `revenue`; `avg_price` -> `price`; `count` -> a localised word. */
+export function metricLabel(metric, locale = 'zh-CN') {
+  if (metric === 'count') return /^zh/i.test(locale) ? '数量' : 'count'
   const match = /^(count|sum|avg|min|max|distinct)_(.+)$/.exec(metric)
   return match === null ? metric : match[2]
 }
@@ -55,9 +56,9 @@ function baseOption(theme) {
   }
 }
 
-function seriesFrom(rows, dimension, metric, type) {
+function seriesFrom(rows, dimension, metric, type, theme) {
   return {
-    name: metricLabel(metric),
+    name: metricLabel(metric, theme.locale),
     type,
     data: rows.map((row) => row[metric]),
     smooth: type === 'line',
@@ -107,12 +108,24 @@ function multiSeries(rows, dimensions, metrics, type, theme, horizontal = false)
     ? pivot(rows, xDimension, seriesDimension, metrics[0]).xs
     : rows.map((row) => String(row[xDimension] ?? ''))
   const axis = axisCommon(theme)
+  const valueLabel = { ...axis.axisLabel, formatter: (v) => formatNumber(v, theme.locale) }
+  // Time series must not be forced to a zero baseline: a 3.2–3.9 price band
+  // flattened onto 0–5 reads as "no change at all".
+  const startAtZero = type === 'bar' || type === 'hbar'
+
   if (horizontal) {
     option.yAxis = { type: 'category', data: categories, inverse: true, ...axis, splitLine: { show: false } }
-    option.xAxis = { type: 'value', ...axis, axisLabel: { ...axis.axisLabel, formatter: (v) => formatNumber(v, theme.locale) } }
+    option.xAxis = { type: 'value', ...axis, scale: false, axisLabel: valueLabel }
   } else {
-    option.xAxis = { type: 'category', data: categories, ...axis, splitLine: { show: false } }
-    option.yAxis = { type: 'value', ...axis, axisLabel: { ...axis.axisLabel, formatter: (v) => formatNumber(v, theme.locale) } }
+    option.xAxis = {
+      type: 'category',
+      data: categories,
+      ...axis,
+      splitLine: { show: false },
+      // 30 daily labels in a 400px card overlap into mush; let ECharts thin them.
+      axisLabel: { ...axis.axisLabel, hideOverlap: true, interval: 'auto', margin: 8 },
+    }
+    option.yAxis = { type: 'value', ...axis, scale: !startAtZero, axisLabel: valueLabel }
   }
 
   if (split) {
@@ -132,16 +145,26 @@ function multiSeries(rows, dimensions, metrics, type, theme, horizontal = false)
     }))
   } else {
     option.legend = { ...option.legend, show: metrics.length > 1 }
-    option.series = metrics.map((metric) => seriesFrom(rows, xDimension, metric, type === 'area' ? 'line' : type))
+    option.series = metrics.map((metric) => seriesFrom(rows, xDimension, metric, type === 'area' ? 'line' : type, theme))
   }
+  if (option.legend.show) option.grid = { ...option.grid, top: 40 }
   if (type === 'bar' || type === 'hbar') {
+    const labelBars = categories.length <= 12 && option.series.length <= 2
     for (const series of option.series) {
       series.areaStyle = undefined
       series.smooth = false
+      // A bar near the top of a 0-based axis looks the same as its neighbour;
+      // the printed value is what makes the comparison exact.
+      if (labelBars) {
+        series.label = {
+          show: true,
+          position: horizontal ? 'right' : 'top',
+          color: theme.muted,
+          fontSize: 11,
+          formatter: (params) => formatNumber(params.value, theme.locale),
+        }
+      }
     }
-  }
-  if (categories.length > 8 && !horizontal) {
-    option.xAxis.axisLabel = { ...option.xAxis.axisLabel, rotate: 32 }
   }
   return option
 }
@@ -168,7 +191,7 @@ function pieOption(rows, dimension, metric, theme, donut) {
     radius: donut ? ['42%', '68%'] : ['0%', '66%'],
     center: ['38%', '52%'],
     data: rows.map((row) => ({ name: String(row[dimension] ?? ''), value: row[metric] })),
-    label: { show: donut, position: 'center', formatter: () => metricLabel(metric) },
+    label: { show: donut, position: 'center', formatter: () => metricLabel(metric, theme.locale) },
     labelLine: { show: false },
     emphasis: { scaleSize: 4 },
     itemStyle: { borderColor: theme.bg, borderWidth: 2 },
@@ -186,14 +209,14 @@ function scatterOption(rows, metrics, theme) {
   option.grid = { left: 8, right: 16, top: 20, bottom: 8, containLabel: true }
   option.xAxis = {
     type: 'value',
-    name: metricLabel(xMetric),
+    name: metricLabel(xMetric, theme.locale),
     nameTextStyle: { color: theme.muted, fontSize: FONT },
     ...axisCommon(theme),
     axisLabel: { ...axisCommon(theme).axisLabel, formatter: (v) => formatNumber(v, theme.locale) },
   }
   option.yAxis = {
     type: 'value',
-    name: metricLabel(yMetric),
+    name: metricLabel(yMetric, theme.locale),
     nameTextStyle: { color: theme.muted, fontSize: FONT },
     ...axisCommon(theme),
     axisLabel: { ...axisCommon(theme).axisLabel, formatter: (v) => formatNumber(v, theme.locale) },
@@ -201,7 +224,7 @@ function scatterOption(rows, metrics, theme) {
   option.tooltip = {
     ...option.tooltip,
     trigger: 'item',
-    formatter: (params) => `${metricLabel(xMetric)} ${formatNumber(params.value[0], theme.locale)}<br/>${metricLabel(yMetric)} ${formatNumber(params.value[1], theme.locale)}`,
+    formatter: (params) => `${metricLabel(xMetric, theme.locale)} ${formatNumber(params.value[0], theme.locale)}<br/>${metricLabel(yMetric, theme.locale)} ${formatNumber(params.value[1], theme.locale)}`,
   }
   option.series = [{
     type: 'scatter',

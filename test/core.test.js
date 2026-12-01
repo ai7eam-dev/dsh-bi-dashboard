@@ -99,6 +99,21 @@ test('bucket labels', () => {
   assert.equal(bucketLabel('2026-01-02', 'month'), '2026-01')
 })
 
+test('a time axis stays chronological when a second dimension splits the series', () => {
+  const rows = [
+    { date: '2026-11-02', vendor: 'a', v: 9 },
+    { date: '2026-11-01', vendor: 'a', v: 1 },
+    { date: '2026-11-02', vendor: 'b', v: 3 },
+    { date: '2026-11-01', vendor: 'b', v: 8 },
+  ]
+  const result = runQuery(rows, {
+    dimensions: ['date', 'vendor'],
+    metrics: [{ field: 'v', agg: 'sum' }],
+    timeBucket: 'day',
+  })
+  assert.deepEqual(result.rows.map((r) => r.date), ['2026-11-01', '2026-11-01', '2026-11-02', '2026-11-02'])
+})
+
 test('daily schedule picks the next occurrence', () => {
   const from = new Date('2026-12-01T09:00:00').getTime()
   const next = nextDaily('08:00', from)

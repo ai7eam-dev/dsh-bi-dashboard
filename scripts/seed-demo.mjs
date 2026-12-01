@@ -43,10 +43,10 @@ const created = await tools.get('dashboard_create').execute({
     refresh: { mode: 'daily', at: '08:00' },
   },
   cards: [
-    { title: '价格走势（按厂商）', viz: 'line', query: { dimensions: ['date', 'vendor'], metrics: [{ field: 'ddr4_8gb', agg: 'avg' }], timeBucket: 'day', timeField: 'date' } },
-    { title: '各厂商均价对比', viz: 'bar', query: { dimensions: ['vendor'], metrics: [{ field: 'ddr4_8gb', agg: 'avg' }], sort: { metric: 'avg_ddr4_8gb', direction: 'desc' } } },
-    { title: '样本总行数', viz: 'kpi', query: { metrics: [{ agg: 'count' }] }, layout: { w: 4, h: 3 } },
-    { title: '明细', viz: 'table', query: { dimensions: ['date', 'vendor'], metrics: [{ field: 'ddr4_8gb', agg: 'avg' }], limit: 20 }, layout: { w: 8, h: 6 } },
+    { title: '价格走势（按厂商）', viz: 'line', layout: { w: 8, h: 5 }, query: { dimensions: ['date', 'vendor'], metrics: [{ field: 'ddr4_8gb', agg: 'avg' }], timeBucket: 'day', timeField: 'date' } },
+    { title: '样本总行数', viz: 'kpi', layout: { w: 4, h: 5 }, query: { metrics: [{ agg: 'count' }] } },
+    { title: '各厂商均价对比', viz: 'bar', layout: { w: 6, h: 4 }, query: { dimensions: ['vendor'], metrics: [{ field: 'ddr4_8gb', agg: 'avg' }], sort: { metric: 'avg_ddr4_8gb', direction: 'desc' } } },
+    { title: '明细', viz: 'table', layout: { w: 6, h: 4 }, query: { dimensions: ['date', 'vendor'], metrics: [{ field: 'ddr4_8gb', agg: 'avg' }], limit: 20 } },
   ],
 })
 

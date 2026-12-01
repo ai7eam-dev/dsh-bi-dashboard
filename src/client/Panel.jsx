@@ -169,10 +169,12 @@ export function Panel({ t }) {
       {active !== null && (
         <div className="bid-meta">
           <span className="bid-badge">{t(`source.${active.source?.kind ?? 'file'}`)}</span>
-          <span>{freshness(active.status, t)}</span>
-          {active.status.stale && <span className="bid-badge">{t('card.stale')}</span>}
+          <span className={active.status.stale ? 'bid-warn' : ''}>{freshness(active.status, t)}</span>
+          {active.status.rows > 0 && <span>{t('card.rows', { count: active.status.rows })}</span>}
           {nextRun(active.status, t) !== '' && <span>{nextRun(active.status, t)}</span>}
-          {active.status.lastError !== null && <span title={active.status.lastError}>{t('status.error')}</span>}
+          {active.status.lastError !== null && (
+            <span className="bid-danger" title={active.status.lastError}>{t('status.error')}</span>
+          )}
         </div>
       )}
 
@@ -182,7 +184,7 @@ export function Panel({ t }) {
         {dashboards.length === 0 ? <EmptyState t={t} /> : (
           <div className="bid-grid">
             {(active?.cards ?? []).map((card) => (
-              <div key={card.id} style={{ gridColumn: `span ${card.layout?.w ?? 6}`, minWidth: 0 }}>
+              <div key={card.id} className="bid-cell" style={{ '--bid-span': card.layout?.w ?? 6 }}>
                 <ChartCard card={card} theme={theme} t={t} />
               </div>
             ))}

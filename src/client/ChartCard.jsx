@@ -41,16 +41,20 @@ function EChart({ option, height }) {
   return <div className="bid-canvas" ref={element} style={{ height: `${height}px` }} role="img" />
 }
 
-function TableView({ data, theme }) {
+function TableView({ data, theme, height }) {
   const dimensions = data.dimensions ?? []
   const metrics = data.metrics ?? []
   const rows = (data.rows ?? []).slice(0, 100)
   const header = [...dimensions, ...metrics]
   return (
-    <div className="bid-table-wrap">
+    <div className="bid-table-wrap" style={{ maxHeight: `${height}px` }}>
       <table className="bid-table">
         <thead>
-          <tr>{header.map((name) => <th key={name}>{metricLabel(name)}</th>)}</tr>
+          <tr>
+            {header.map((name) => (
+              <th key={name} className={metrics.includes(name) ? 'bid-num' : ''}>{metricLabel(name, theme.locale)}</th>
+            ))}
+          </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
@@ -76,7 +80,7 @@ function KpiView({ data, theme }) {
       {metrics.map((metric) => (
         <div className="bid-kpi-item" key={metric}>
           <div className="bid-kpi-value">{formatNumber(row[metric], theme.locale)}</div>
-          <div className="bid-kpi-label">{metricLabel(metric)}</div>
+          <div className="bid-kpi-label">{metricLabel(metric, theme.locale)}</div>
         </div>
       ))}
     </div>
@@ -97,18 +101,17 @@ export function ChartCard({ card, theme, t }) {
   let body
   if (data.error !== undefined) body = <div className="bid-empty">{data.error}</div>
   else if (card.viz === 'markdown') body = <NoteView card={card} />
-  else if (card.viz === 'table') body = rows.length === 0 ? <div className="bid-empty">{t('card.empty')}</div> : <TableView data={data} theme={theme} />
+  else if (card.viz === 'table') body = rows.length === 0 ? <div className="bid-empty">{t('card.empty')}</div> : <TableView data={data} theme={theme} height={Math.max(180, (card.layout?.h ?? 4) * 44)} />
   else if (card.viz === 'kpi') body = rows.length === 0 ? <div className="bid-empty">{t('card.empty')}</div> : <KpiView data={data} theme={theme} />
   else body = empty || option === null
     ? <div className="bid-empty">{t('card.empty')}</div>
     : <EChart option={option} height={height} />
 
-  const dotTitle = card.errors === undefined ? t('status.ok') : t('status.error')
   return (
     <section className="bid-card" aria-label={card.title}>
       <header className="bid-card-head">
         <h3 className="bid-card-title" title={card.title}>{card.title}</h3>
-        <span className="bid-dot" title={dotTitle} aria-hidden="true" />
+        {data.error !== undefined && <span className="bid-dot" data-state="error" title={t('status.error')} />}
       </header>
       {body}
     </section>

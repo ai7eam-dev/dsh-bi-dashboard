@@ -2,3 +2,8 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+# render harness output (rebuild with: npm run preview)
+harness/app.js
+harness/fixture.js
+harness/shot-*.png
