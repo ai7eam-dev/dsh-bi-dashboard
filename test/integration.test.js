@@ -146,8 +146,9 @@ test('a failing collector reports the exit code instead of throwing', async () =
 
 test('paths outside the allowlist are refused', async () => {
   const { tools } = await harness()
+  const outside = process.platform === 'win32' ? 'C:/Windows/System32/drivers/etc/hosts' : '/etc/hosts'
   const preview = await tools.get('datasource_preview').execute({
-    dataSource: { kind: 'file', config: { path: 'C:/Windows/System32/drivers/etc/hosts' } },
+    dataSource: { kind: 'file', config: { path: outside } },
   })
   assert.equal(preview.ok, false)
   assert.match(preview.error.message, /allowed roots/)

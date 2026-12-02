@@ -6,6 +6,7 @@ import { nextDaily, computeNextRun } from '../src/refresh.js'
 import { pickPath } from '../src/datasource/http.js'
 import { normalizeDefinition } from '../src/datasource/index.js'
 import { isPrivateHost } from '../src/datasource/http.js'
+import { join } from 'node:path'
 import { resolveAllowedPath } from '../src/paths.js'
 
 test('csv parser handles quotes, separators and CRLF', () => {
@@ -162,20 +163,23 @@ test('data-source definitions are normalised and rejected loudly', () => {
 })
 
 test('an empty allowRoots allows any local path; a list makes it a hard boundary', () => {
-  const workspace = 'C:/work'
-  const open = resolveAllowedPath('D:/data/prices.csv', { workspace, allowRoots: [] })
+  // Absolute paths must be absolute on the platform running the test: the repo
+  // CI runs on Linux while developers run Windows.
+  const workspace = process.platform === 'win32' ? 'C:/work' : '/work'
+  const outside = process.platform === 'win32' ? 'D:/data/prices.csv' : '/data/prices.csv'
+  const open = resolveAllowedPath(outside, { workspace, allowRoots: [] })
   assert.equal(open.ok, true, 'the default must not block the user own files')
   assert.match(open.path, /prices\.csv$/)
 
-  const relative = resolveAllowedPath('data/x.csv', { workspace, allowRoots: [] })
+  const relative = resolveAllowedPath(join('data', 'x.csv'), { workspace, allowRoots: [] })
   assert.equal(relative.ok, true)
   assert.match(relative.path.replace(/\\/g, '/'), /work/)
 
-  const restricted = resolveAllowedPath('D:/data/prices.csv', { workspace, allowRoots: ['C:/work'] })
+  const restricted = resolveAllowedPath(outside, { workspace, allowRoots: [workspace] })
   assert.equal(restricted.ok, false)
   assert.match(restricted.reason, /allowRoots/)
 
-  const inside = resolveAllowedPath('C:/work/data/x.csv', { workspace, allowRoots: ['C:/work'] })
+  const inside = resolveAllowedPath(join(workspace, 'data', 'x.csv'), { workspace, allowRoots: [workspace] })
   assert.equal(inside.ok, true)
 })
 
