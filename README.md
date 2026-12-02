@@ -9,21 +9,31 @@ Agent-driven BI dashboards for DeepSeek Harness — tell the agent what to watch
 
 ## 安装
 
-**应用内（推荐，桌面端与 dsh web 都适用）**
+**不需要插件市场，也不需要命令行。** DSH 的 **插件** 页 →「**添加插件**」接受三种输入：
 
-1. 打开 DSH 的 **插件** 页 → **添加插件**，填入 `dsh-bi-dashboard`；
-2. 装完**重启 DSH 或刷新页面** —— 客户端插件在页面启动时装配，不刷新看不到左栏入口；
-3. 左栏顶部会出现「**数据看板**」（在「更多」上方）。
+| 填什么 | 适用 |
+|---|---|
+| `dsh-bi-dashboard` | 能连 npm 时最省事（装的是 0.1.0 发布版） |
+| `https://github.com/ai7eam-dev/dsh-bi-dashboard` | npm 不通、或想装最新提交 |
+| 本机上的目录路径（先 `git clone`） | 完全离线，或者想改代码 |
 
-> 桌面端执行 `dsh plugin --profile web add` 会装进 `profiles/web`，**不会**出现在桌面应用里。桌面端请用应用内的插件入口。
+步骤：
 
-**命令行**
+1. 打开 DSH 的 **插件** 页 → **添加插件**，按上表填入一种，安装；
+2. **重启 DSH 或刷新页面** —— 客户端插件在页面启动时装配，不刷新看不到左栏入口；
+3. 左栏顶部出现「**数据看板**」（在「更多」上方）。
+
+克隆方式不需要 `npm install`、也不需要构建：`lib/client.js` 已作为构建产物提交在仓库里，运行时零依赖。只有要改前端代码时才需要 `npm run build`。
+
+> **桌面端注意**：`dsh plugin --profile web add` 会装进 `profiles/web`，**不会**出现在桌面应用里（桌面端用的是 `desktop` profile）。桌面端请用应用内的插件入口。
+
+**命令行**（有 `dsh` CLI 时）
 
 ```sh
 dsh plugin --profile <profile> add dsh-bi-dashboard
 ```
 
-`<profile>` 是宿主实际使用的 profile（桌面端是 `desktop`，`dsh web` 默认是 `web`）。
+`<profile>` 是宿主实际使用的 profile（桌面端 `desktop`，`dsh web` 默认 `web`）。
 
 **从源码**
 
@@ -33,7 +43,7 @@ cd dsh-bi-dashboard
 npm install && npm run build        # 只有改前端时才需要
 ```
 
-然后在插件页「添加插件」里选择这个目录。目录方式安装是链接的，改 host 代码会热重载，改 client 代码要 `npm run build` 再刷新页面。
+然后在插件页「添加插件」里填入这个目录的路径。目录方式安装是链接的，改 host 代码会热重载，改 client 代码要 `npm run build` 再刷新页面。
 
 > **npm v12 用户注意**：v12 起依赖的安装脚本默认不执行，而 `esbuild` 需要它的 postinstall 装平台二进制。clone 后首次安装如果 `npm run build` 报找不到 esbuild，先执行 `npm approve-scripts`（或改用 pnpm）。
 
