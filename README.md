@@ -35,6 +35,8 @@ npm install && npm run build        # 只有改前端时才需要
 
 然后在插件页「添加插件」里选择这个目录。目录方式安装是链接的，改 host 代码会热重载，改 client 代码要 `npm run build` 再刷新页面。
 
+> **npm v12 用户注意**：v12 起依赖的安装脚本默认不执行，而 `esbuild` 需要它的 postinstall 装平台二进制。clone 后首次安装如果 `npm run build` 报找不到 esbuild，先执行 `npm approve-scripts`（或改用 pnpm）。
+
 ## 怎么用
 
 在对话里说人话：
