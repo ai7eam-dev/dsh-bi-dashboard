@@ -12,6 +12,6 @@ url: https://github.com/ai7eam-dev/dsh-bi-dashboard
 name: ai7eam-dev/dsh-bi-dashboard
 category: ui
 description:
-  en: Agent-driven BI dashboards: tell the agent what to chart and it builds the data source, the refresh schedule and the charts in the left sidebar.
-  zh: agent 驱动的 BI 看板：跟 agent 说一句要盯什么数据，它自己配好数据源、刷新周期和图表，每天在左侧栏看结果。
+  en: Agent-driven BI dashboards: tell the agent what to chart and it builds the data source, the refresh schedule and the charts in the left sidebar — conditional-formatted tables, pivot tables, RRG scatter, heatmaps, gauge/funnel charts, dashboard filters, drill-through and cross-card filtering included.
+  zh: agent 驱动的 BI 看板：跟 agent 说一句要盯什么数据，它自己配好数据源、刷新周期和图表，每天在左侧栏看结果。支持条件格式表格、透视表、RRG 散点、热力图、仪表盘/漏斗、看板级筛选、下钻与卡片联动。
 icon: https://raw.githubusercontent.com/ai7eam-dev/dsh-bi-dashboard/main/assets/icon-180.png

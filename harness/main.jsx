@@ -19,6 +19,11 @@ const t = (key, options) => format(dictionary[key] ?? key, options)
 
 function viewFor(name) {
   if (name === 'empty') return { version: 1, focus: null, dashboards: [], generatedAt: Date.now() }
+  // `?board=2` brings the nth dashboard (feature showcases) to the front.
+  const board = Number(params.get('board'))
+  if (Number.isInteger(board) && board > 0 && live.dashboards[board] !== undefined) {
+    return { ...live, dashboards: [live.dashboards[board], ...live.dashboards.filter((_, index) => index !== board)] }
+  }
   if (name === 'board2' && live.dashboards[1] !== undefined) {
     return { ...live, dashboards: [live.dashboards[1], ...live.dashboards.filter((_, index) => index !== 1)] }
   }
@@ -37,13 +42,25 @@ function viewFor(name) {
 const themed = params.get('theme')
 if (themed !== null) document.documentElement.dataset.theme = themed
 
-window.fetch = async () => ({
-  ok: true,
-  status: 200,
-  json: async () => (variant === 'error'
-    ? { ok: false, error: 'connect ECONNREFUSED 127.0.0.1:50349' }
-    : { ok: true, view: viewFor(variant) }),
-})
+// Record every request so the e2e harness can assert what a click actually sent
+// (the mock ignores the body: it always returns the same fixture).
+const requests = []
+window.__bidRequests = requests
+
+window.fetch = async (url, options = {}) => {
+  let body = null
+  try {
+    body = typeof options.body === 'string' ? JSON.parse(options.body) : null
+  } catch { /* not JSON */ }
+  requests.push({ url: String(url), body })
+  return {
+    ok: true,
+    status: 200,
+    json: async () => (variant === 'error'
+      ? { ok: false, error: 'connect ECONNREFUSED 127.0.0.1:50349' }
+      : { ok: true, view: viewFor(variant) }),
+  }
+}
 
 // `?fixture=pending` keeps the request open so the first-paint skeleton stays up.
 if (variant === 'pending') window.fetch = () => new Promise(() => {})

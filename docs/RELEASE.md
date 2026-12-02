@@ -22,16 +22,16 @@
 ## 每次发版
 
 ```bash
-# 1. 改版本号（语义化：补丁 0.1.1 / 功能 0.2.0 / 破坏 1.0.0）
-npm version patch --no-git-tag-version     # 或手动改 package.json
+# 1. 改版本号（语义化：补丁 0.3.1 / 功能 0.4.0 / 破坏 1.0.0）
+npm version minor --no-git-tag-version     # 或手动改 package.json
 # 2. 重新构建并提交产物 —— CI 会校验 lib/client.js 是否最新
 npm run build && npm test
-git add -A && git commit -m "release: v0.1.1"
+git add -A && git commit -m "release: v0.3.0"
 # 3. 打 tag 推上去，触发 workflow
-git tag v0.1.1 && git push origin main --tags
+git tag v0.3.0 && git push origin main --tags
 ```
 
-CI 会：校验 tag 与 `package.json` 版本一致 → 校验 `lib/client.js` 不是过期产物 → 跑 47 个测试 → `npm stage publish`。
+CI 会：校验 tag 与 `package.json` 版本一致 → 校验 `lib/client.js` 不是过期产物 → 跑全部测试（当前 109 个）→ `npm stage publish`。
 
 ## 批准
 
@@ -54,4 +54,4 @@ npm 从 2025 年起给发布加了「人在场」（proof of presence）要求�
 
 ## 首次发布
 
-0.1.0 已手工发布。上面的流程从 0.1.1 之后开始生效。
+0.1.0 已手工发布；v0.2 / v0.3 为特性版本。上面的流程从 0.1.1 之后开始生效。

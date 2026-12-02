@@ -28,7 +28,7 @@ async function harness() {
 
 test('apply registers the agent tool surface', async () => {
   const { tools } = await harness()
-  for (const name of ['dashboard_help', 'dashboard_list', 'dashboard_create', 'datasource_preview', 'card_add', 'card_edit', 'datasource_refresh', 'dashboard_open', 'dashboard_delete']) {
+  for (const name of ['dashboard_help', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'datasource_preview', 'card_add', 'card_edit', 'datasource_refresh', 'dashboard_open', 'dashboard_delete']) {
     assert.ok(tools.has(name), `${name} should be registered`)
   }
 })

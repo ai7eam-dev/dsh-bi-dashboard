@@ -85,11 +85,15 @@ export function profile(rows, sampleSize = 200) {
     }
   }
   const sample = rows.slice(0, sampleSize)
+  // Cardinality is a warning signal ("this axis will be mush"), so a 200-row
+  // sample would under-count a long daily series badly. Count distinct over a
+  // larger slice while keeping type/null inference cheap.
+  const cardinalitySample = rows.length > 5000 ? rows.slice(0, 5000) : rows
   return names.map((name) => {
     const values = sample.map((row) => row[name])
     const type = inferType(name, values)
     const nulls = values.filter((v) => v === undefined || v === null || (typeof v === 'string' && NULL_TOKENS.has(v.trim().toLowerCase()))).length
-    const distinct = new Set(values.map((v) => (v === null || v === undefined ? '\u0000null' : String(v)))).size
+    const distinct = new Set(cardinalitySample.map((row) => (row[name] === null || row[name] === undefined ? '\u0000null' : String(row[name])))).size
     const column = {
       name,
       type,
@@ -155,9 +159,16 @@ function matches(row, filter) {
     case 'lt': return (toNumber(value) ?? NaN) < (toNumber(filter.value) ?? NaN)
     case 'lte': return (toNumber(value) ?? NaN) <= (toNumber(filter.value) ?? NaN)
     case 'between': {
-      const n = toNumber(value)
       const [lo, hi] = Array.isArray(filter.value) ? filter.value : []
-      return n !== undefined && n >= (toNumber(lo) ?? -Infinity) && n <= (toNumber(hi) ?? Infinity)
+      const n = toNumber(value)
+      const nlo = toNumber(lo)
+      const nhi = toNumber(hi)
+      if (n !== undefined && nlo !== undefined && nhi !== undefined) return n >= nlo && n <= nhi
+      // A brushed date range is a `between` over two date strings, not numbers.
+      const t = toTime(value)
+      const tlo = toTime(lo)
+      const thi = toTime(hi)
+      return t !== undefined && tlo !== undefined && thi !== undefined && t >= tlo && t <= thi
     }
     case 'before': return (toTime(value) ?? NaN) < (toTime(filter.value) ?? NaN)
     case 'after': return (toTime(value) ?? NaN) > (toTime(filter.value) ?? NaN)
@@ -165,21 +176,64 @@ function matches(row, filter) {
   }
 }
 
+/** The output key for a metric definition: `avg_price`, or `count`. */
+export function metricKey(metric) {
+  if (metric?.agg === 'count') return 'count'
+  return `${metric?.agg}_${metric?.field ?? '*'}`
+}
+
 function metricName(metric) {
-  const field = metric.field ?? '*'
-  return metric.agg === 'count' ? 'count' : `${metric.agg}_${field}`
+  return metricKey(metric)
+}
+
+/** Parse a cell that should hold an array (real array or JSON text). */
+function asArrayValue(value) {
+  if (Array.isArray(value)) return value
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        const parsed = JSON.parse(trimmed)
+        if (Array.isArray(parsed)) return parsed
+      } catch { /* not JSON: fall through to delimiter splitting */ }
+    }
+    if (trimmed !== '') return trimmed.split(/[,;\s]+/).filter((part) => part !== '')
+  }
+  return undefined
 }
 
 function reduce(rows, metric) {
   const field = metric.field
   if (metric.agg === 'count') return rows.length
-  const numbers = field === undefined ? [] : rows.map((row) => toNumber(row[field])).filter((n) => n !== undefined)
+  if (field === undefined) return metric.agg === 'distinct' ? null : rows.length
+  if (metric.agg === 'first') return rows[0]?.[field] ?? null
+  if (metric.agg === 'last') return rows[rows.length - 1]?.[field] ?? null
+  // `collect` is what feeds a sparkline column: it keeps every value in the
+  // group, in source order, as one array cell.
+  if (metric.agg === 'collect') {
+    const out = []
+    for (const row of rows) {
+      const cell = row[field]
+      const values = asArrayValue(cell)
+      if (values === undefined) {
+        const n = toNumber(cell)
+        if (n !== undefined) out.push(n)
+        continue
+      }
+      for (const value of values) {
+        const n = toNumber(value)
+        out.push(n === undefined ? value : n)
+      }
+    }
+    return out
+  }
+  const numbers = rows.map((row) => toNumber(row[field])).filter((n) => n !== undefined)
   switch (metric.agg) {
     case 'sum': return numbers.reduce((a, b) => a + b, 0)
     case 'avg': return numbers.length === 0 ? null : numbers.reduce((a, b) => a + b, 0) / numbers.length
     case 'min': return numbers.length === 0 ? null : Math.min(...numbers)
     case 'max': return numbers.length === 0 ? null : Math.max(...numbers)
-    case 'distinct': return field === undefined ? null : new Set(rows.map((row) => String(row[field]))).size
+    case 'distinct': return new Set(rows.map((row) => String(row[field]))).size
     default: return rows.length
   }
 }
@@ -192,7 +246,7 @@ function reduce(rows, metric) {
  * @returns {{ dimensions: string[], metrics: string[], rows: object[], total: number, truncated: boolean }}
  */
 export function runQuery(rows, query = {}, options = {}) {
-  const maxBuckets = options.maxBuckets ?? 500
+  const maxBuckets = options.maxBuckets ?? 2000
   const filters = Array.isArray(query.filter) ? query.filter : []
   const filtered = filters.length === 0 ? rows : rows.filter((row) => filters.every((f) => matches(row, f)))
   const dimensions = Array.isArray(query.dimensions) ? query.dimensions.slice(0, 2) : []
@@ -250,4 +304,219 @@ export function runQuery(rows, query = {}, options = {}) {
 
   for (const record of out) delete record.__count
   return { dimensions, metrics: metricKeys, rows: out, total: filtered.length, truncated }
+}
+
+/**
+ * Resolve `$dashboardFilter.<name>` placeholders inside a card's filters.
+ *
+ * The dashboard owns the filter state (a clicked industry, a brushed date
+ * range); cards declare the dependency in their query. An unresolved variable
+ * drops the filter instead of matching nothing, so a card is never "empty
+ * because the user has not clicked anything yet".
+ *
+ * @param {object} query
+ * @param {Record<string, unknown>} [values] Dashboard-level filter values.
+ */
+export function resolveFilterVariables(query, values = {}) {
+  const filters = Array.isArray(query.filter) ? query.filter : []
+  const out = []
+  for (const filter of filters) {
+    const result = resolveFilterValue(filter, values)
+    if (result !== null) out.push(result)
+  }
+  return { ...query, filter: out }
+}
+
+function filterVariable(value) {
+  if (typeof value !== 'string') return undefined
+  const match = /^\$dashboardFilter\.(.+)$/.exec(value.trim())
+  return match === null ? undefined : match[1]
+}
+
+function resolveFilterValue(filter, values) {
+  const placeholder = filterVariable(filter.value)
+  const listPlaceholders = Array.isArray(filter.value) ? filter.value.map(filterVariable) : undefined
+  if (placeholder === undefined && (listPlaceholders === undefined || listPlaceholders.every((v) => v === undefined))) {
+    return filter
+  }
+  let value
+  if (placeholder !== undefined) {
+    const key = placeholder
+    if (!(key in values)) return null
+    value = values[key]
+    if (value === undefined || value === null || value === '') return null
+  } else {
+    const picked = []
+    for (const key of listPlaceholders ?? []) {
+      if (key !== undefined) {
+        if (!(key in values)) return null
+        picked.push(values[key])
+      }
+    }
+    if (picked.some((v) => v === undefined || v === null || v === '')) return null
+    value = picked
+  }
+  // A brush writes `{ from, to }`; expand it according to the operator.
+  const range = value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+  if (range !== undefined) {
+    if (filter.op === 'after' || filter.op === 'gte') return { ...filter, value: range.from }
+    if (filter.op === 'before' || filter.op === 'lte') return { ...filter, value: range.to }
+    if (filter.op === 'between') return { ...filter, value: [range.from, range.to] }
+    if (filter.op === 'eq' || filter.op === undefined) return { ...filter, op: 'between', value: [range.from, range.to] }
+    return { ...filter, value: range.from }
+  }
+  if (Array.isArray(value)) {
+    if (filter.op === 'between') return { ...filter, value: value.slice(0, 2) }
+    if (filter.op === 'eq' || filter.op === undefined) {
+      return value.length === 1 ? { ...filter, op: 'eq', value: value[0] } : { ...filter, op: 'in', value }
+    }
+    return { ...filter, value }
+  }
+  if (Array.isArray(filter.value)) return { ...filter, value: [value] }
+  // A single cleaned value against `between` means an exact day/instant.
+  if (filter.op === 'between') return { ...filter, value: [value, value] }
+  return { ...filter, value }
+}
+
+/** Largest-triangle-three-buckets indices. Nones are skipped, extremes kept. */
+export function lttbIndices(values, threshold) {
+  const n = values.length
+  if (threshold >= n || threshold <= 0) return values.map((_, index) => index)
+  if (threshold <= 2) return n <= 1 ? [0] : [0, n - 1]
+  const sampled = [0]
+  const every = (n - 2) / (threshold - 2)
+  let anchor = 0
+  for (let i = 0; i < threshold - 2; i += 1) {
+    const avgStart = Math.floor((i + 1) * every) + 1
+    const avgEnd = Math.min(Math.floor((i + 2) * every) + 1, n)
+    let avgX = 0
+    let avgY = 0
+    let count = 0
+    for (let j = avgStart; j < avgEnd; j += 1) {
+      const v = values[j]
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue
+      avgX += j
+      avgY += v
+      count += 1
+    }
+    if (count === 0) {
+      avgX = avgEnd
+      avgY = values[Math.min(avgEnd, n - 1)] ?? 0
+    } else {
+      avgX /= count
+      avgY /= count
+    }
+    const rangeStart = Math.floor(i * every) + 1
+    const rangeEnd = Math.min(Math.floor((i + 1) * every) + 1, n - 1)
+    let maxArea = -1
+    let maxIndex = rangeStart
+    const anchorValue = values[anchor]
+    for (let j = rangeStart; j <= rangeEnd && j < n - 1; j += 1) {
+      const v = values[j]
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue
+      const area = Math.abs((anchorValue - avgY) * (j - avgX) - (anchorValue - v) * (anchor - avgX))
+      if (area > maxArea) {
+        maxArea = area
+        maxIndex = j
+      }
+    }
+    sampled.push(maxIndex)
+    anchor = maxIndex
+  }
+  sampled.push(n - 1)
+  return [...new Set(sampled)].sort((a, b) => a - b)
+}
+
+/** Keep the local min and max of every bucket so spikes survive sampling. */
+export function minmaxIndices(values, threshold) {
+  const n = values.length
+  if (threshold >= n || threshold <= 2) return n <= 1 ? [0] : [0, n - 1]
+  const buckets = Math.max(1, Math.floor(threshold / 2))
+  const out = new Set([0, n - 1])
+  for (let b = 0; b < buckets; b += 1) {
+    const start = Math.floor((b * n) / buckets)
+    const end = Math.min(Math.floor(((b + 1) * n) / buckets), n)
+    let minIndex = -1
+    let maxIndex = -1
+    for (let j = start; j < end; j += 1) {
+      const v = values[j]
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue
+      if (minIndex === -1 || v < values[minIndex]) minIndex = j
+      if (maxIndex === -1 || v > values[maxIndex]) maxIndex = j
+    }
+    if (minIndex >= 0) out.add(minIndex)
+    if (maxIndex >= 0) out.add(maxIndex)
+  }
+  return [...out].sort((a, b) => a - b)
+}
+
+/**
+ * Downsample an aggregated result without shuffling its x axis.
+ *
+ * Every series is sampled independently and the kept x indices are unioned, so
+ * a split series (one line per vendor) is thinned consistently: a bucket is
+ * either present for all series or for none.
+ *
+ * @param {{ dimensions: string[], metrics: string[], rows: object[], [key: string]: unknown }} result
+ * @param {{ target?: number, mode?: 'lttb'|'minmax' }} [options]
+ */
+export function downsampleResult(result, options = {}) {
+  const rows = Array.isArray(result.rows) ? result.rows : []
+  const dimensions = result.dimensions ?? []
+  const metrics = result.metrics ?? []
+  const target = Math.max(3, Math.floor(options.target ?? 400))
+  const mode = options.mode === 'minmax' ? 'minmax' : 'lttb'
+  const xDimension = dimensions[0]
+  if (xDimension === undefined || rows.length <= target) return { ...result, downsampled: null }
+
+  const xs = []
+  const indexOfX = new Map()
+  for (const row of rows) {
+    const x = String(row[xDimension] ?? '')
+    if (!indexOfX.has(x)) {
+      indexOfX.set(x, xs.length)
+      xs.push(x)
+    }
+  }
+  if (xs.length <= target) return { ...result, downsampled: null }
+
+  const series = new Map()
+  const addSeries = (key, values) => {
+    if (!series.has(key)) series.set(key, values)
+  }
+  if (dimensions.length >= 2) {
+    const seriesDimension = dimensions[1]
+    const metric = metrics[0]
+    const buffers = new Map()
+    for (const row of rows) {
+      const name = String(row[seriesDimension] ?? '')
+      if (!buffers.has(name)) buffers.set(name, new Array(xs.length).fill(null))
+      const index = indexOfX.get(String(row[xDimension] ?? ''))
+      if (index !== undefined) buffers.get(name)[index] = row[metric]
+    }
+    for (const [name, values] of buffers) addSeries(name, values)
+  } else {
+    for (const metric of metrics) {
+      const values = new Array(xs.length).fill(null)
+      for (const row of rows) {
+        const index = indexOfX.get(String(row[xDimension] ?? ''))
+        if (index !== undefined) values[index] = row[metric]
+      }
+      addSeries(metric, values)
+    }
+  }
+
+  const pick = mode === 'minmax' ? minmaxIndices : lttbIndices
+  const selected = new Set([0, xs.length - 1])
+  for (const values of series.values()) {
+    for (const index of pick(values, target)) selected.add(index)
+  }
+  if (selected.size >= xs.length) return { ...result, downsampled: null }
+
+  const kept = rows.filter((row) => selected.has(indexOfX.get(String(row[xDimension] ?? ''))))
+  return {
+    ...result,
+    rows: kept,
+    downsampled: { from: rows.length, to: kept.length, buckets: xs.length, mode },
+  }
 }

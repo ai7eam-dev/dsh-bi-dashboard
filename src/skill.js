@@ -37,9 +37,19 @@ export const SKILL_CONTENT = `# 数据看板（BI dashboard）
 - 分类比大小，类别 ≤ 12 → \`bar\`；类别 > 12 或标签长 → \`hbar\`
 - 占比，类别 ≤ 5 → \`pie\`；4–8 类 → \`donut\`；> 8 类 → 改 \`hbar\`
 - 两个数值的关系 → \`scatter\`（两个 metric，第一个当 x）
-- 单个数（总量/最新值）→ \`kpi\`
+- 单个数（总量/最新值）→ \`kpi\`；想看最近走势就给 \`query.trend\`（环比 + sparkline）
 - 明细、或维度基数 > 50 → \`table\`
+- 两个分类维度交叉看一个指标 → \`pivot\`（行 × 列 × 单指标，自带行列合计）
+- 流程阶段转化 → \`funnel\`（1 维 1 指标，按值从大到小）
+- 单值对标目标/区间（完成率、健康度）→ \`gauge\`（0 维 1 指标，\`min\`/\`max\`/\`thresholds\` 分段）
+- 占比但类别较多、想看体量 → \`treemap\`（1 维 1 指标，单层，比饼图能放更多类）
+- 多个指标在多个类别上对比（评分卡）→ \`radar\`（1 维 + 1–3 指标；量纲差异大就拆卡）
 - 需要解释口径/结论 → \`markdown\` 卡
+- 两个分类维度 + 一个数值的密度 → \`heatmap\`（第一个维度当 x、第二个当 y）
+- 主图 + 副图要共享 x 轴（净值 + 回撤）→ \`composite\`（1–3 个面板，\`height\` 加起来约 1）
+- 两个数值的关系或行业轮动 → \`scatter\`；RRG 再给 \`labelField\`/\`trailField\`/\`quadrants\`/\`xRange\`/\`yRange\`
+- 内建图型表达不了的（markArea、visualMap、特殊 series）→ \`echarts\`：只写白名单字段，数据用 \`series[].dataFrom\` 绑字段名
+- 结论/口径要随数据更新 → \`markdown\` + \`query\`（\`first\`/\`last\`）+ \`template\`
 
 纪律：
 1. 一个看板 4–8 张卡；每张卡只回答一个问题。
@@ -47,6 +57,36 @@ export const SKILL_CONTENT = `# 数据看板（BI dashboard）
 3. 多指标不同量纲 → 拆成多张卡，**不要双 Y 轴**。
 4. 时间维度一定要配 \`timeBucket\`（日数据用 \`day\`，月度用 \`month\`）。
 5. **想看"每个厂商一条线"，就把厂商放进 dimensions 第二个位置**：\`dimensions: ['date','vendor']\` + 单指标 → 自动拆成 3 条系列。第二个维度的取值要 ≤ 8 个，否则图例会挤爆。
+
+## 三·五、表格、联动与组织（v0.2）
+
+**表格条件格式**：明细表要让用户一眼看出好坏（涨跌、排名、回撤、距止损）时写 \`cellStyle\`——\`sign\` 正负色、\`format\` 数字格式、\`chip\`/\`dot\`/\`icon\`/\`bar\` 阈值、\`rowStyle\` 整行高亮；字段名用维度/指标/原始字段名，写错会进 warnings。明细按板块分组用 \`rowGroupField\`（必须是查询维度），行内走势用指标 \`agg: 'collect'\` + 列 \`type: 'sparkline'\`，列太多/要改名用 \`columns\`，用户要记笔记用 \`editableColumns\`（只存浏览器本地）。
+
+**什么时候加交互**（一块板 1–2 组联动就够，别每张卡都接）：
+- 同一张卡要在几个标的/周期之间切换 → \`controls\`（tabs/chips/toggle/select；候选值写 \`optionsFrom: 'distinct'\` 自动取）；
+- 点一下要联动多张卡 → \`actions\`（rowClick/pointClick/...）写 \`set.dashboardFilter\`，需要联动的卡在 \`query.filter\` 里用 \`value: '$dashboardFilter.<名字>'\` 读取；
+- 时间区间联动 → \`brush: { field, type: 'lineX', set: { dashboardFilter: '区间' } }\`，下游用 \`between\` + 占位符。
+
+**组织与性能**：卡片 > 6 张用看板 \`groups\` 分节 + 卡片 \`group\`；同一标的跨卡出现时用 \`colorMap\` 固定颜色。超过约 400 个点给 \`downsample: 'auto'\`（只对折线/面积按卡宽抽样）或 \`'lttb'\`/\`'minmax'\`，不要用 \`limit\` 硬砍最新数据；每卡上限 2000 桶。单源默认 20 万行 / 50 MB，采集脚本默认 60s、单源最多 600s（\`limits.timeoutMs\`）。
+
+## 三·六、v0.3 的筛选、透视与展示（怎么选）
+
+**看板级筛选 vs 卡片控件**（先决定交互形态）：
+- 多张卡要共享一个筛选维度 → 写看板 \`filters\`（一次声明，顶部筛选条）；每张要联动的卡必须在 \`query.filter\` 里写 \`value: '$dashboardFilter.<id>'\`，不写不会自动套用。
+- 只影响一张卡、或在同卡里切换标的/周期 → 用卡片 \`controls\`，别为一张卡加看板级筛选。
+- 类型：单值用 \`select\`，多选用 \`multi\`（按 \`in\`），单日用 \`date\`，区间用 \`date-range\`（按 \`between\`）；候选值写 \`optionsFrom: 'distinct'\`，初始值写 \`defaultValue\`。\`required\` 只是标签上的星号、不校验。
+- 一块板 1–2 个声明式筛选就够；筛选/控件状态会记住，点「清除筛选」清空并回到默认值。用户说"筛选没反应"先看卡片有没有占位符，不要重建看板。
+
+**透视表 vs 表格**：
+- 两个分类维度交叉看一个指标 → \`pivot\`（自带行列合计，\`totals: false\` 隐藏）；行/列基数大先加 \`filter\`。
+- 明细、条件格式、行内 sparkline、可编辑备注 → \`table\`；合计用 \`totals: true\`，行号用 \`rowNumbers: true\`。
+- pivot 不做条件格式、只吃一个指标；要这些就拆卡或换 \`table\`。
+
+**新图型**（内建能表达就别写 \`echarts\`）：阶段转化 → \`funnel\`；单值对标目标/区间 → \`gauge\`（多行数据先用 \`filter\` 收敛到一行）；占比且类别较多 → \`treemap\`；多个指标跨类别对比 → \`radar\`（1–3 个指标，量纲差异大就拆卡）。
+
+**KPI 趋势**：单个数 + 最近走势 → \`kpi\` 加 \`query.trend: true\` 或 \`{ field, bucket, points }\`；需要时间列，趋势跟随筛选/控件一起重算，环比是最后两个时间桶。
+
+**数值格式与导出**：百分比/带符号 → \`valueFormat: '+0.00%'\`，千分位整数 → \`'comma'\`，一位小数 → \`'0.0'\`；只管显示，表格逐列 \`cellStyle.format\` 优先。用户要转发/存档时，图用卡片悬停出现的 PNG、表格/透视表用 CSV（都在浏览器端，别承诺 PDF/XLSX）；点行/点图跳详情页用 \`actions[].openUrl\`（\`{{占位符}}\` 全部替换成同一个点击值，协议只允许 http(s)、mailto、/ 开头），既要跳转又要联动就同时给 \`set.dashboardFilter\`。全屏是面板右上角按钮，不用配置。
 
 ## 四、写采集脚本（kind: script）
 
@@ -88,19 +128,24 @@ process.stdout.write('date,price\\n' + rows.map(r => \`\${r.date},\${r.price}\`)
 
 ## 五、建板 → 自检 → 打开
 
-1. \`dashboard_create({ title, description, dataSource, cards })\` 一次建完；
-2. 看返回的 \`warnings\`：字段不存在、空值率高、类别爆炸、类型不匹配，**先修再收工**（\`card_add\` / \`card_edit\`）；
+1. \`dashboard_create({ title, description, dataSource, filters?, cards })\` 一次建完；多张卡共享的筛选写顶层 \`filters\`，不是每张卡各写一份；
+2. 看返回的 \`warnings\`：字段不存在、空值率高、类别爆炸、类型不匹配、筛选/pivot/trend 配置错，**先修再收工**（\`card_add\` / \`card_edit\` / \`dashboard_update\`）；
 3. \`dashboard_open(dashboardId)\`，用户左栏会自动切到这块看板；
-4. 回复里说清：数据从哪来、多久更新一次、哪几张卡。
+4. 回复里说清：数据从哪来、多久更新一次、哪几张卡；
+5. 要改分节标题或固定配色时用 \`dashboard_update\`，不要重建看板。
 
 ## 六、出错怎么查
 
 - 看板空着 → \`datasource_refresh\`，读返回的 error；常见是路径不对、脚本非零退出、SQL 不是只读 SELECT；
 - 数字不对 → \`datasource_preview\` 看列画像和样例行，确认字段类型（"1,234" 能解析成数字，但 "约 3 元" 不能）；
 - 图很丑 → 大概率是图型选错或类别太多，按第三节换图型或加 \`filter\`/\`limit\`。
+- 表格/联动不生效 → 看 warnings：cellStyle 字段名、rowGroupField 是否维度、控件/actions/brush 的字段与 dashboardFilter；echarts 字段被丢也会提示。
+- 筛选/透视/趋势不生效 → 看 warnings：看板筛选的字段是否在数据里、卡片有没有写 \`$dashboardFilter.<id>\`；pivot 是否恰好 2 维 1 指标、是否超过行/列基数；trend 有没有时间列、bucket 是否合法。
 
 ## 七、别做的事
 
+- 不要为了联动而联动：没有联动需求的卡不要挂 actions/controls。
+- 不要用 \`echarts\` 透传写内建图型已经能做好的东西。
 - 不要为了好看而编造数据；取不到就如实说。
 - 不要建没有数据源的看板（接口不允许，必须先配好）。
 - 不要在用户没要求时删除看板。
@@ -125,7 +170,7 @@ export function registerSkill({ ctx }) {
     // without `source` fails with "loaded skill ... source must be a string".
     source: 'dsh-bi-dashboard',
     invocation: { modelInvocable: true, userInvocable: false },
-    metadata: { plugin: 'dsh-bi-dashboard', version: '0.1.0' },
+    metadata: { plugin: 'dsh-bi-dashboard', version: '0.3.1' },
   })
   return typeof dispose === 'function' ? dispose : () => {}
 }

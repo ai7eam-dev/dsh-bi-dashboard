@@ -88,9 +88,15 @@ export function registerRoutes({ ctx, store, refresher, config }) {
   })
 
   const disposers = [
-    post('/api/bi-dashboard/state', async () => ({
+    // The body carries the panel's local interaction state: per-dashboard
+    // filter values (from card actions / brush) and per-card control
+    // selections. Both are compiled into the effective query server-side, so a
+    // polling tick never drops what the user clicked.
+    post('/api/bi-dashboard/state', async (body) => ({
       view: await buildView(store, {
         staleAfterMissedRuns: config.staleAfterMissedRuns,
+        filters: plainObject(body?.filters),
+        controls: plainObject(body?.controls),
       }),
     })),
 
@@ -168,4 +174,10 @@ export function registerRoutes({ ctx, store, refresher, config }) {
 
 function state_focus(store) {
   return store.state.focus ?? null
+}
+
+/** The panel only sends flat id -> object maps; anything else is ignored. */
+function plainObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  return value
 }

@@ -18,12 +18,32 @@ function readVar(styles, name, fallback) {
   return value === undefined || value.trim() === '' ? fallback : value.trim()
 }
 
+function isDark() {
+  try {
+    const root = document.documentElement
+    const attr = `${root.dataset?.theme ?? ''} ${root.className ?? ''}`.toLowerCase()
+    if (/\bdark\b/.test(attr)) return true
+    if (/\blight\b/.test(attr)) return false
+  } catch { /* no DOM (tests) */ }
+  return typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches === true : false
+}
+
 export function readTheme() {
+  const dark = isDark()
   let styles
   try {
     styles = getComputedStyle(document.documentElement)
   } catch {
-    return { ...FALLBACK, palette: PALETTE, locale: 'en' }
+    return {
+      ...FALLBACK,
+      dark,
+      up: dark ? '#4ade80' : '#16a34a',
+      down: dark ? '#f87171' : '#dc2626',
+      warn: dark ? '#fbbf24' : '#d97706',
+      danger: dark ? '#f87171' : '#dc2626',
+      palette: PALETTE,
+      locale: 'en',
+    }
   }
   return {
     text: readVar(styles, '--dsw-alias-label-primary', FALLBACK.text),
@@ -33,6 +53,11 @@ export function readTheme() {
     bg: readVar(styles, '--dsw-alias-bg-layer-1', FALLBACK.bg),
     hover: readVar(styles, '--dsw-alias-interactive-bg-hover', FALLBACK.hover),
     accent: readVar(styles, '--dsw-alias-state-business-primary', FALLBACK.accent),
+    dark,
+    up: dark ? '#4ade80' : '#16a34a',
+    down: dark ? '#f87171' : '#dc2626',
+    warn: dark ? '#fbbf24' : '#d97706',
+    danger: dark ? '#f87171' : '#dc2626',
     palette: PALETTE,
     locale: typeof navigator !== 'undefined' && /^zh/i.test(navigator.language ?? '') ? 'zh-CN' : 'en-US',
   }

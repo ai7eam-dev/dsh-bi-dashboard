@@ -96,7 +96,7 @@ export function normalizeDefinition(input, { defaults }) {
         timezone: typeof refresh.timezone === 'string' ? refresh.timezone : 'Asia/Shanghai',
       },
       limits: {
-        timeoutMs: Math.min(300_000, Math.max(1_000, Number(raw.limits?.timeoutMs) || defaults.refreshTimeoutMs)),
+        timeoutMs: Math.min(600_000, Math.max(1_000, Number(raw.limits?.timeoutMs) || defaults.refreshTimeoutMs)),
         maxRows: Math.min(2_000_000, Math.max(100, Number(raw.limits?.maxRows) || defaults.maxRows)),
       },
     },

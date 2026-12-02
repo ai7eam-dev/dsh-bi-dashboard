@@ -4,7 +4,7 @@ Agent-driven BI dashboards for DeepSeek Harness — tell the agent what to watch
 
 给 DeepSeek Harness 用的 BI 看板：跟 agent 说一句要盯什么数据，它自己配数据源、刷新周期和图表，你每天在左侧栏看结果。
 
-> **不是任务看板**（Trello 式），是 BI 仪表盘：折线、柱状、饼/环、散点、指标卡、表格。
+> **不是任务看板**（Trello 式），是 BI 仪表盘：折线、面积、柱/条、饼/环、散点（含 RRG 四象限）、热力图、复合图、指标卡（含环比趋势）、表格、透视表、漏斗、仪表盘、矩形树图、雷达图、动态说明、自定义 ECharts；v0.3 起有看板级筛选控件、数值格式、PNG/CSV 导出、全屏与下钻 URL。
 > 需要 DSH `>= 0.2.2-rc.1`。
 
 ## 安装
@@ -13,7 +13,7 @@ Agent-driven BI dashboards for DeepSeek Harness — tell the agent what to watch
 
 | 填什么 | 适用 |
 |---|---|
-| `dsh-bi-dashboard` | 能连 npm 时最省事（装的是 0.1.0 发布版） |
+| `dsh-bi-dashboard` | 能连 npm 时最省事（装的是 npm 上的最新发布版） |
 | `https://github.com/ai7eam-dev/dsh-bi-dashboard` | npm 不通、或想装最新提交 |
 | 本机上的目录路径（先 `git clone`） | 完全离线，或者想改代码 |
 
@@ -60,19 +60,50 @@ agent 会读图型契约、摸清列类型、配好数据源与刷新周期、�
 | 想做的事 | 话术 |
 |---|---|
 | 加图表 | "在『内存现货价』里加一张按厂商统计销量的柱状图" |
+| 加看板级筛选 | "给『运营漏斗』加一个渠道下拉筛选，所有卡都跟着变" |
+| 加透视表 | "按渠道 × 阶段做一张透视表，带行列合计" |
 | 删图表 | "把『内存现货价』里的『明细』删掉" |
 | 改图型 | "把『各厂商均价对比』改成横向条形图" |
 | 新建看板 | "盯一下 https://api.example.com/prices，每天 8 点更新" |
 | 立刻刷新 | "内存那块刷新一下" |
 | 删整块看板 | "把渠道结构删掉"（连带数据源与快照） |
 
+## 能做什么
+
+- **图型**：折线 / 面积 / 柱 / 横向条 / 饼 / 环 / 散点 / 热力图 / 复合图（主图+副图，共享 x 轴与联动指针）/ 指标卡 / 表格 / 透视表 / 漏斗 / 仪表盘（min/max 分段阈值）/ 矩形树图 / 雷达图 / 说明卡 / 自定义 ECharts。散点支持 RRG 四象限（标签、拖尾、固定坐标范围），说明卡可以用 `template` + 查询做「随数据更新的 banner」。
+- **表格与透视表**：表格条件格式（涨跌色、数字格式、chip、圆点、图标、进度条、整行高亮）、按字段行分组、列配置（标签/宽度/对齐/模板/多行）、行内 sparkline、可直接编辑的备注列（存在浏览器本地）、合计行与行号；透视表是「行维度 × 列维度 × 一个指标」的交叉表，自带行/列/总计。
+- **指标卡**：`query.trend` 让数字带上最近两个时间桶的环比（▲/▼ + 百分比）和 sparkline，跟随看板筛选/控件一起重算。
+- **看板级筛选（v0.3）**：`dashboard.filters` 声明一次（select / multi / date / date-range，候选值可从数据 distinct，支持默认值），顶部渲染成筛选条；卡片在 `query.filter` 里用 `"$dashboardFilter.<名字>"` 取用。筛选/控件状态记在浏览器 `localStorage`，刷新页面保留，「清除筛选」一键清空（声明式控件回到「全部」）。
+- **交互**：卡片内控件（tabs / chips / toggle / select，点一下立即重查）、点击图表或表格行写入看板级筛选并联动其它卡、时间区间 brush 选区联动；`actions[].openUrl` 可以带 `{{值}}` 占位符跳到详情页（只允许 http(s)、mailto、站内单斜杠路径，`//host` 也会被拒）。
+- **展示**：数值格式 `query.valueFormat`（如 `+0.00%`、`comma`）统一 KPI/tooltip/透视表；图表卡片悬停可导出 PNG、表格/透视表导出 CSV；面板右上角有全屏按钮。
+- **组织**：看板级 `groups` 分节标题、`colorMap` 固定系列颜色（同一标的在多张卡里颜色一致），卡片用 `group` 归入某一节。
+- **性能**：每张卡最多 2000 个桶，长序列可声明 `downsample`（LTTB / min-max / 按卡宽自动）抽样；表格在浏览器里最多渲染 200 行。
+
 ## 长什么样
 
-左栏常驻入口「数据看板」，点开是多标签的仪表盘工作区：
+左栏常驻入口「数据看板」，点开是多标签的仪表盘工作区。示例看板用 `npm run seed` 生成，覆盖 v0.2/v0.3 的主要能力：
 
-![面板](docs/images/panel-light.png)
+运营漏斗（v0.3）：顶部筛选条（渠道 / 阶段 / 日期区间）、漏斗、仪表盘（分段阈值）、KPI 环比 + sparkline、透视表（含合计）、矩形树图、雷达图、合计 + 行号明细：
 
-第二块示例看板覆盖饼/环/面积/条形/散点/说明文字：
+![运营漏斗](docs/images/panel-ops.png)
+
+行业动量观察：RRG 四象限、30 日 Rank 热力条、表格条件格式、自定义 echarts、分节标题和点击联动：
+
+![行业动量](docs/images/panel-light.png)
+
+领导股清单：按板块分组的表格、涨跌色/chip/圆点、行内 sparkline、可编辑备注、卡片控件：
+
+![领导股清单](docs/images/panel-leaders.png)
+
+ETF 双动量：主图 + 回撤复合卡、downsample 抽样、brush 区间联动：
+
+![ETF 双动量](docs/images/panel-etf.png)
+
+暗色模式走宿主的 `--dsw-alias-*` token：
+
+![暗色](docs/images/panel-dark.png)
+
+渠道结构（饼/环/面积/条形/散点/说明文字）：
 
 ![渠道看板](docs/images/panel-channel.png)
 
@@ -95,23 +126,29 @@ agent 会读图型契约、摸清列类型、配好数据源与刷新周期、�
 
 刷新方式：`manual` / `interval`（如 `15m`）/ `daily`（如 `08:00`）。保留策略：`replace`（覆盖）/ `append`（累积成时间序列）/ `window`（累积但只留最近 N 天）。
 
+采集脚本默认 60 秒超时，单源可配到最多 600 秒；单数据源默认 20 万行 / 50 MB，超了截断并在卡片上标注。
+
 ## 文档
 
-- [`docs/DETAIL.md`](docs/DETAIL.md) — 用法、数据源、边界、常见问题（插件详情页展示的就是它）
-- [`docs/DESIGN.md`](docs/DESIGN.md) — 架构、关键决策、数据模型、后续路线
-- [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — M1 验收记录：每条断言对应什么证据、怎么复现，以及还没覆盖的部分
+- [`docs/DETAIL.md`](docs/DETAIL.md) — 用法、图型与表格、交互、数据源、边界、常见问题（插件详情页展示的就是它）
+- [`docs/DESIGN.md`](docs/DESIGN.md) — 架构、关键决策、数据模型、已知差异、后续路线
+- [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — M1 + v0.2 + v0.3 验收记录：每条断言对应什么证据、怎么复现
+- [与主流开源 BI 的对比](docs/COMPARISON.md) — v0.3 补齐了声明式筛选控件、透视表、合计/行号、导出、全屏、KPI 环比与数值格式；告警订阅、分享嵌入、多用户权限、拖拽布局设计器、通用 SQL 编辑器与语义层是**刻意不做**（与「agent 建板、单用户本地」的定位冲突），理由写在文末。
 
 ## 开发
 
 ```bash
 npm install
 npm run build        # src/client/** -> lib/client.js
-npm test             # 46 个用例（单元 + 集成 + 适配器 + 预设 + bundle 契约）
+npm test             # node --test：单元 + 集成 + 适配器 + 预设 + bundle 契约 + v0.3 契约（当前 109 例）
+npm run e2e          # 用 Chrome/Edge 驱动 harness，验证点击/控件/brush/筛选控件/持久化/导出/KPI 环比的交互 wiring
 npm run preview      # 用无头浏览器渲染面板截图，改 UI 的循环不用碰 DSH
 npm run verify:bundle   # 按宿主契约加载发布产物，断言两个槽位注册并渲染
 ```
 
-`npm run seed` 会用 `sample/` 里的示例数据建两块示例看板，方便本地预览（示例数据不在 npm 包里，只在仓库里）。
+`npm run seed` 会用 `sample/` 里的示例数据建六块示例看板（两块基础 + 三块 v0.2 特性展示 + 一块 v0.3 运营漏斗：RRG/热力/表格条件格式/自定义 echarts/复合图/联动筛选/看板级筛选控件/透视表/新图型/KPI 环比/导出），方便本地预览。`npm run demo:data` 可重新生成这几份演示数据。
+
+`harness/` 预览时用 `?board=N` 按 dashboards 下标切到看板（0 基；`?board=5` 是运营漏斗板），`?theme=dark` 切暗色，`?fixture=empty|multi|error|pending` 看空态/多标签/错误/骨架。
 
 ## 目录
 
@@ -120,6 +157,7 @@ src/            host（Cordis 插件：store / refresh / routes / tools / skill 
 src/client/     浏览器半边（React + ECharts，构建成单文件 lib/client.js）
 lib/client.js  提交进仓库的构建产物（从 GitHub 安装时无需现场构建）
 docs/           DETAIL / DESIGN / ACCEPTANCE + 截图
+sample/         示例数据（仓库内，不随 npm 包发布）
 harness/        本地渲染台（不参与打包）
 ```
 
@@ -127,14 +165,17 @@ harness/        本地渲染台（不参与打包）
 
 看板、数据源、快照都在 `<DSH_HOME>/bi-dashboard/`，与包目录分离，**升级插件不会丢看板**。删除某块看板时，如果它的数据源没有别的看板在用，会连快照目录一起删掉。
 
+看板筛选/控件的当前选择、表格里手填的备注只存在浏览器 `localStorage`（筛选状态键 `bid-interactions:v1`，备注按看板/卡片分键），不上传、不跨设备。
+
 ## 发版
 
 打 tag 触发 GitHub Actions：CI 校验版本与构建产物、跑测试、然后 `npm stage publish`（暂存）；你在 npm 上过一次 2FA 批准才对外可见。
 
 ```bash
-npm version patch --no-git-tag-version && npm run build && npm test
-git add -A && git commit -m "release: v0.1.1"
-git tag v0.1.1 && git push origin main --tags
+npm version minor --no-git-tag-version    # 0.2.x -> 0.3.0
+npm run build && npm test
+git add -A && git commit -m "release: v0.3.0"
+git tag v0.3.0 && git push origin main --tags
 ```
 
 详见 [`docs/RELEASE.md`](docs/RELEASE.md)（一次性设置：`NPM_TOKEN` secret 或 Trusted Publishing）。
