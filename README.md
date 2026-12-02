@@ -127,6 +127,18 @@ harness/        本地渲染台（不参与打包）
 
 看板、数据源、快照都在 `<DSH_HOME>/bi-dashboard/`，与包目录分离，**升级插件不会丢看板**。删除某块看板时，如果它的数据源没有别的看板在用，会连快照目录一起删掉。
 
+## 发版
+
+打 tag 触发 GitHub Actions：CI 校验版本与构建产物、跑测试、然后 `npm stage publish`（暂存）；你在 npm 上过一次 2FA 批准才对外可见。
+
+```bash
+npm version patch --no-git-tag-version && npm run build && npm test
+git add -A && git commit -m "release: v0.1.1"
+git tag v0.1.1 && git push origin main --tags
+```
+
+详见 [`docs/RELEASE.md`](docs/RELEASE.md)（一次性设置：`NPM_TOKEN` secret 或 Trusted Publishing）。
+
 ## 许可
 
 MIT

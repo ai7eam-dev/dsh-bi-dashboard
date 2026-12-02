@@ -1,0 +1,76 @@
+name: release
+
+# 发版流程：本地 bump 版本 → 打 tag 推上去 → 本工作流自动「暂存发布」→ 你去 npm 批准。
+# 暂存（stage）不需要 2FA，批准那一步才需要；所以 CI 用只读不到明文的 secret 也安全。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # 如果配置了 npm Trusted Publishing（OIDC），这两行让 CI 无需长期 token 也能发布。
+  id-token: write
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      # 暂存发布需要 npm CLI >= 11.15。runner 自带的 npm 版本较旧，这里单独装一个
+      # 11.x（而不是 latest，避免 npm 12 默认关闭依赖安装脚本导致 esbuild 二进制缺失）。
+      - name: Use npm 11 (staged publishing)
+        run: npm install -g npm@11
+
+      - name: Check the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version ${VERSION}"
+            exit 1
+          fi
+          echo "releasing ${VERSION}"
+
+      - name: Install dev dependencies
+        run: npm ci
+
+      - name: Build the client bundle
+        run: npm run build
+
+      # 防止把过期产物发出去：仓库里提交的 lib/client.js 必须与源码构建结果一致
+      - name: Verify the committed bundle matches the build
+        run: |
+          if ! git diff --exit-code -- lib/client.js; then
+            echo "::error::lib/client.js is stale — run 'npm run build' and commit it before tagging"
+            exit 1
+          fi
+
+      - name: Test
+        run: npm test
+
+      # npm stage publish 只上传到暂存队列，不需要 2FA；批准由人完成。
+      # 认证二选一：仓库 secret NPM_TOKEN（为空则走 npm Trusted Publishing 的 OIDC）。
+      - name: Stage the publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm stage publish --access public
+
+      - name: Summary
+        run: |
+          {
+            echo "### 已暂存 ${{ github.ref_name }}"
+            echo ""
+            echo "去批准（需要 2FA）："
+            echo ""
+            echo "- https://www.npmjs.com/package/dsh-bi-dashboard （Staged publishes → Approve）"
+            echo "- 或本地：\`npm install -g npm@11 && npm stage list dsh-bi-dashboard && npm stage approve <id>\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
