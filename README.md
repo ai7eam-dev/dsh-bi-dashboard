@@ -4,20 +4,55 @@ Agent-driven BI dashboards for DeepSeek Harness — tell the agent what to watch
 
 给 DeepSeek Harness 用的 BI 看板：跟 agent 说一句要盯什么数据，它自己配数据源、刷新周期和图表，你每天在左侧栏看结果。
 
-## 状态
+> **不是任务看板**（Trello 式），是 BI 仪表盘：折线、柱状、饼/环、散点、指标卡、表格。
+> 需要 DSH `>= 0.2.2-rc.1`。
 
-M0 + M1 已实现：左栏入口、多标签面板、四种数据源、九种图型、9 个 agent 工具、内嵌 skill。
-拖拽编辑、热力图/漏斗/桑基、agent 定时刷新模式、SSR 预览图仍是后续工作（见 `docs/DESIGN.md`）。
+## 安装
 
-## 安装 / 开发
+**应用内（推荐，桌面端与 dsh web 都适用）**
 
-```bash
-npm install
-npm run build     # src/client/** -> lib/client.js
-npm test          # 22 个用例
+1. 打开 DSH 的 **插件** 页 → **添加插件**，填入 `dsh-bi-dashboard`；
+2. 装完**重启 DSH 或刷新页面** —— 客户端插件在页面启动时装配，不刷新看不到左栏入口；
+3. 左栏顶部会出现「**数据看板**」（在「更多」上方）。
+
+> 桌面端执行 `dsh plugin --profile web add` 会装进 `profiles/web`，**不会**出现在桌面应用里。桌面端请用应用内的插件入口。
+
+**命令行**
+
+```sh
+dsh plugin --profile <profile> add dsh-bi-dashboard
 ```
 
-在 DSH 的插件页「添加插件」选择本目录即可；已安装时该目录是链接的，改 host 代码会热重载，改 client 代码需要 `npm run build` 再刷新页面。
+`<profile>` 是宿主实际使用的 profile（桌面端是 `desktop`，`dsh web` 默认是 `web`）。
+
+**从源码**
+
+```sh
+git clone https://github.com/ai7eam-dev/dsh-bi-dashboard
+cd dsh-bi-dashboard
+npm install && npm run build        # 只有改前端时才需要
+```
+
+然后在插件页「添加插件」里选择这个目录。目录方式安装是链接的，改 host 代码会热重载，改 client 代码要 `npm run build` 再刷新页面。
+
+## 怎么用
+
+在对话里说人话：
+
+> 把 `D:/data/prices.csv` 做成看板，价格用折线图，各厂商销量用柱状图，其它你自己定。
+
+agent 会读图型契约、摸清列类型、配好数据源与刷新周期、建卡、按返回的 `warnings` 自我修正，最后把面板切到新看板。
+
+增改删也都在对话里：
+
+| 想做的事 | 话术 |
+|---|---|
+| 加图表 | "在『内存现货价』里加一张按厂商统计销量的柱状图" |
+| 删图表 | "把『内存现货价』里的『明细』删掉" |
+| 改图型 | "把『各厂商均价对比』改成横向条形图" |
+| 新建看板 | "盯一下 https://api.example.com/prices，每天 8 点更新" |
+| 立刻刷新 | "内存那块刷新一下" |
+| 删整块看板 | "把渠道结构删掉"（连带数据源与快照） |
 
 ## 长什么样
 
@@ -37,20 +72,49 @@ npm test          # 22 个用例
 
 ![窄屏](docs/images/panel-narrow.png)
 
+## 数据源
+
+| 类型 | 适合 | 会自动更新吗 |
+|---|---|---|
+| `file` | 本地 CSV / TSV / JSON / NDJSON | 文件被别人更新时才会变 |
+| `sqlite` | 本地 SQLite（只读 SELECT） | ✅ 重跑查询 |
+| `http` | JSON / CSV 接口 | ✅ 定时拉取 |
+| `script` | 跑命令才能拿到的数据（爬虫、CLI、Python/Node 脚本） | ✅ 定时执行脚本 |
+
+刷新方式：`manual` / `interval`（如 `15m`）/ `daily`（如 `08:00`）。保留策略：`replace`（覆盖）/ `append`（累积成时间序列）/ `window`（累积但只留最近 N 天）。
+
 ## 文档
 
 - [`docs/DETAIL.md`](docs/DETAIL.md) — 用法、数据源、边界、常见问题（插件详情页展示的就是它）
 - [`docs/DESIGN.md`](docs/DESIGN.md) — 架构、关键决策、数据模型、后续路线
 - [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — M1 验收记录：每条断言对应什么证据、怎么复现，以及还没覆盖的部分
 
+## 开发
+
+```bash
+npm install
+npm run build        # src/client/** -> lib/client.js
+npm test             # 46 个用例（单元 + 集成 + 适配器 + 预设 + bundle 契约）
+npm run preview      # 用无头浏览器渲染面板截图，改 UI 的循环不用碰 DSH
+npm run verify:bundle   # 按宿主契约加载发布产物，断言两个槽位注册并渲染
+```
+
+`npm run seed` 会用 `sample/` 里的示例数据建两块示例看板，方便本地预览（示例数据不在 npm 包里，只在仓库里）。
+
 ## 目录
 
 ```
 src/            host（Cordis 插件：store / refresh / routes / tools / skill / datasource）
 src/client/     浏览器半边（React + ECharts，构建成单文件 lib/client.js）
-test/           node --test：单元 + 集成 + bundle 冒烟
+lib/client.js  提交进仓库的构建产物（从 GitHub 安装时无需现场构建）
+docs/           DETAIL / DESIGN / ACCEPTANCE + 截图
+harness/        本地渲染台（不参与打包）
 ```
+
+## 数据放在哪
+
+看板、数据源、快照都在 `<DSH_HOME>/bi-dashboard/`，与包目录分离，**升级插件不会丢看板**。删除某块看板时，如果它的数据源没有别的看板在用，会连快照目录一起删掉。
 
 ## 许可
 
-个人项目，未声明开源许可；正式发布前补 LICENSE。
+MIT

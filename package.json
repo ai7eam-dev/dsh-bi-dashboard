@@ -1,11 +1,32 @@
 {
   "name": "dsh-bi-dashboard",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
-  "description": "Agent-driven BI dashboards for DeepSeek Harness: tell the agent what to chart, it builds the data pipeline and the charts, you read them every day.",
+  "description": "Agent-driven BI dashboards for DeepSeek Harness: tell the agent what to chart, it builds the data source, the refresh schedule and the charts, and you read them in the left sidebar every day.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "plugin",
+    "dashboard",
+    "bi",
+    "charts",
+    "echarts",
+    "ui"
+  ],
+  "license": "MIT",
+  "author": "ai7eam-dev",
   "icon": "icon.svg",
   "main": "src/index.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ai7eam-dev/dsh-bi-dashboard.git"
+  },
+  "homepage": "https://github.com/ai7eam-dev/dsh-bi-dashboard#readme",
+  "bugs": {
+    "url": "https://github.com/ai7eam-dev/dsh-bi-dashboard/issues"
+  },
   "exports": {
     ".": "./src/index.js",
     "./client": "./lib/client.js",
@@ -19,7 +40,8 @@
     "locale",
     "docs",
     "icon.svg",
-    "package.json"
+    "screenshots.json",
+    "LICENSE"
   ],
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
