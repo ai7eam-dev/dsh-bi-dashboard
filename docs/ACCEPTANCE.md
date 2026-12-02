@@ -62,7 +62,15 @@ cards: 4  tabs: 2
 
 查图过程中改掉的问题：折线 y 轴被钉在 0 导致趋势被压平、30 个日期标签糊在一起、明细表按指标乱序、KPI 显示英文键名、饼/环图图例压在环上、散点轴名挤在角落、环心没有合计、卡片高度参差。
 
-## 6. 未覆盖
+## 6. 真实模型调用实测
+
+用子 agent（真实模型 + 真实工具通道）调了 `dashboard_help` 与 `dashboard_list`。第一次的结论是**工具能用，但模型什么都看不到**：help 只返回 69 个字符的摘要，list 只有两行 bullet，没有字段名、没有卡片 id。
+
+根因：DSH 的工具返回值分两半——`execute` 的规范值给程序用，**`output.render` 渲染出来的文本才是模型读到的内容**。之前把 render 写成"给人看的一句话"，等于把契约、字段名、卡片 id 全丢了。
+
+修复后复测：help 返回约 1 万字符的完整 JSON（10 种图型、6 种 agg、14 种 filter op、4 种数据源、retention/refresh/limits 全在），list 返回每个看板的 `columns` 与 `cards[{id,title,viz}]`。模型仅凭工具返回就能回答"这块板有哪些字段""『明细』卡的 id 是多少"，无需读源码。
+
+## 7. 未覆盖
 
 - **agent 真实调用**：工具经 `ctx.tools.register` 注册、形状与 dsh-ops 一致、在假上下文里全部跑通，但没有让真模型在真会话里调过一次。建议首次使用时观察一次 `dashboard_create` 的返回。
 - **SQLite 在 Electron 运行时**：本机 Node 22.18 的 `node:sqlite` 已实测通过（建表、聚合查询都跑通），但 DSH 的 Electron 是否编入该模块未实测；代码做了特性探测，没有时回退到 `sqlite3` CLI，两者都没有会给出明确报错。

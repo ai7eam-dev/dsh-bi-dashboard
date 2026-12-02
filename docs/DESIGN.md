@@ -71,6 +71,10 @@ src/
 
 `main`（key=`dsh-bi-dashboard`）放面板，`sidebar.panellist`（id 同 key）放图标行，`order: 50` 让它落在"更多"之上。**main 必须先注册**，否则宿主拒绝选中没有页面的行。
 
+### 6.5 工具返回值分两半：`execute` 与 `output.render`
+
+`execute` 的返回是给程序读的规范值，**模型只看到 `output.render` 生成的文本**。这里踩过一次坑：render 写成"给人看的一句话摘要"，结果模型拿到的 `dashboard_help` 只有 69 个字符、`dashboard_list` 没有字段名——真实会话里 agent 因此去翻源码找接口。现在所有工具统一 render 完整 JSON，并由测试 `the model-facing render carries the whole result` 守住。
+
 ### 7. 路由自带准入检查
 
 DSH 的 `/api` 围栏是前缀路由，exact 注册的插件路由不会经过它。这里按 Host 头判断：缺失（Desktop 的 IPC 桥）放行，非回环 authority 拒绝。跨域写操作另由 JSON content-type 触发的 CORS 预检挡住。
