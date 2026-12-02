@@ -22,7 +22,7 @@
 ## 每次发版
 
 ```bash
-# 1. 改版本号（语义化：补丁 0.3.1 / 功能 0.4.0 / 破坏 1.0.0）
+# 1. 改版本号（语义化：补丁 0.3.2 / 功能 0.4.0 / 破坏 1.0.0）
 npm version minor --no-git-tag-version     # 或手动改 package.json
 # 2. 重新构建并提交产物 —— CI 会校验 lib/client.js 是否最新
 npm run build && npm test

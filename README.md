@@ -47,6 +47,22 @@ npm install && npm run build        # 只有改前端时才需要
 
 > **npm v12 用户注意**：v12 起依赖的安装脚本默认不执行，而 `esbuild` 需要它的 postinstall 装平台二进制。clone 后首次安装如果 `npm run build` 报找不到 esbuild，先执行 `npm approve-scripts`（或改用 pnpm）。
 
+## 更新插件
+
+DSH **不会后台自动升级第三方插件**，但插件页提供了原地更新：打开 **插件 → dsh-bi-dashboard**，有新版时会显示「更新到 x.y.z」；点更新、按提示重启 DSH 即可。不需要先卸载。
+
+**看板不会因为更新或卸载插件而丢失**：看板、数据源和快照都在 `<DSH_HOME>/bi-dashboard/`，与插件包分开；只有主动删除看板（或删除这个数据目录）才会丢。
+
+不同安装来源的更新方式：
+
+| 安装方式 | 更新方式 |
+|---|---|
+| 在插件页输入 `dsh-bi-dashboard`（npm 注册表） | 插件页打开本插件 → **更新到最新版** → 重启 DSH |
+| GitHub URL | 插件页「发现/重新添加」该仓库地址，或重新安装后重启 |
+| 本地目录 / `link:` | 在目录里 `git pull`，重启 DSH（`lib/client.js` 已随仓库提交，无需现场构建） |
+
+更新后可在插件详情里确认版本；命令行可用 `npm view dsh-bi-dashboard version` 查看 npm 上的最新版。
+
 ## 怎么用
 
 在对话里说人话：
