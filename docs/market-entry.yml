@@ -1,0 +1,17 @@
+# Entry submitted to awesome-dsh-plugin (the DSH plugin market index).
+#
+# The list is data/plugins/<owner>__<repo>.yml in
+# https://github.com/awesome-dsh-plugin/awesome-dsh-plugin — one file per plugin,
+# submitted as a pull request. This copy documents what was submitted; it is not
+# read by DSH.
+#
+# CI checks on that repo: the package.json declares `dsh.bundle` (it does), the
+# repository is at least 1 day old, and the entry validates. The icon must be a
+# GitHub-hosted raster image (the SVG in this repo is not accepted there).
+url: https://github.com/ai7eam-dev/dsh-bi-dashboard
+name: ai7eam-dev/dsh-bi-dashboard
+category: ui
+description:
+  en: Agent-driven BI dashboards: tell the agent what to chart and it builds the data source, the refresh schedule and the charts in the left sidebar.
+  zh: agent 驱动的 BI 看板：跟 agent 说一句要盯什么数据，它自己配好数据源、刷新周期和图表，每天在左侧栏看结果。
+icon: https://raw.githubusercontent.com/ai7eam-dev/dsh-bi-dashboard/main/assets/icon-180.png
