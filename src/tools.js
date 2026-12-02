@@ -13,21 +13,12 @@ const DEFAULT_W = 6
 const DEFAULT_H = 4
 const MAX_CARDS = 8
 
-const OUT = { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: describe(value) }] }
-
-function describe(value) {
-  if (!value || typeof value !== 'object') return String(value)
-  if (value.ok === false) return `失败：${value.error?.message ?? value.error ?? '未知错误'}`
-  if (Array.isArray(value.dashboards)) {
-    if (value.dashboards.length === 0) return '暂无看板'
-    return value.dashboards.map((d) => `· ${d.title}（${d.cardCount} 张卡，${d.kind ?? '无数据源'}）`).join('\n')
-  }
-  if (typeof value.dashboardId === 'string') {
-    const cards = Array.isArray(value.cards) ? value.cards.length : 0
-    return `已就绪：看板「${value.title}」，${cards} 张卡片，共 ${value.rows ?? 0} 行${value.warnings?.length ? `，${value.warnings.length} 条提醒` : ''}`
-  }
-  if (value.preview !== undefined) return `预览：${value.preview.rows} 行 / ${value.preview.columns.length} 列`
-  return '完成'
+// The model reads `render`, not the canonical value: a summary here means the
+// agent never sees the contract, the column names or the card ids. Every tool
+// therefore renders its complete result as JSON.
+const OUT = {
+  schema: { type: 'object' },
+  render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
 }
 
 function fail(message, hint) {
@@ -157,10 +148,7 @@ export function registerTools({ ctx, store, refresher, config }) {
     name: 'dashboard_help',
     description: 'Read the BI dashboard contract before creating anything: supported chart types with when-to-use rules, the query fields (dimensions/metrics/filters/timeBucket), the four data-source kinds, retention modes and limits. Call this once per task instead of guessing.',
     parameters: { type: 'object', properties: {} },
-    output: {
-      schema: { type: 'object' },
-      render: () => [{ type: 'text', text: `图表类型：${CHART_IDS.join(', ')}` }],
-    },
+    output: OUT,
     async execute() {
       return { ...HELP, projectRoot: currentWorkspace(ctx) }
     },

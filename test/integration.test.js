@@ -276,6 +276,27 @@ test('the embedded skill carries the source field the loader validates', async (
   assert.equal(typeof registered.content, 'string')
 })
 
+test('the model-facing render carries the whole result, not a summary', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'render.csv')
+  await writeFile(file, 'day,amount\n2026-11-01,5\n')
+  await tools.get('dashboard_create').execute({
+    title: 'render check',
+    dataSource: { kind: 'file', config: { path: file } },
+    cards: [{ title: 'c', viz: 'kpi', query: { metrics: [{ agg: 'count' }] } }],
+  })
+
+  const help = await tools.get('dashboard_help').execute({})
+  const helpText = tools.get('dashboard_help').output.render({}, help)[0].text
+  assert.match(helpText, /"chartTypes"/, 'the agent must receive the chart catalogue')
+  assert.ok(helpText.length > 2000, `help rendered ${helpText.length} chars; the contract is being summarised away`)
+
+  const list = await tools.get('dashboard_list').execute({})
+  const listText = tools.get('dashboard_list').output.render({}, list)[0].text
+  assert.match(listText, /"columns"/, 'the agent must receive field names')
+  assert.match(listText, /"cards"/, 'the agent must receive card ids')
+})
+
 test('a layout-less card is placed on the 12-column grid', async () => {
   const { root, tools } = await harness()
   const file = join(root, 'grid.csv')
