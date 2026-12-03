@@ -22,6 +22,7 @@ src/
   view.js             卡片数据装配（有效查询 + 按 dsRevision/有效查询哈希缓存）
   refresh.js          刷新引擎 + 30s tick 调度 + 退避
   routes.js           POST /api/bi-dashboard/{state,refresh,delete,focus,diag,hello}
+  deletion.js         删除看板的两问决策（停更新 / 删历史数据）、计划、问答映射与清理
   tools.js            10 个 agent 工具（纯对象定义，无 @deepseek-ai 导入）
   diagnose.js         卡片告警（字段不存在/空值/基数/条件格式/控件/联动/白名单）
   chart-types.js      图型目录 + 能力契约（dashboard_help 的返回值）

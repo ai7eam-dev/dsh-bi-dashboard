@@ -9,6 +9,7 @@ import { readScriptSource, runCommand } from './script.js'
 import { readSqliteSource } from './sqlite.js'
 
 export const KINDS = ['file', 'sqlite', 'http', 'script']
+export const KIND_LABELS = { file: '文件', sqlite: 'SQLite', http: 'HTTP 接口', script: '脚本' }
 export const RETENTIONS = ['replace', 'append', 'window']
 export const REFRESH_MODES = ['manual', 'interval', 'daily']
 

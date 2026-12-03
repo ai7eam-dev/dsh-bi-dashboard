@@ -47,6 +47,9 @@ export function createStore({ dir, logger, limits }) {
   const listeners = new Set()
   /** @type {Map<string, { revision: number, rows: object[], columns: object[], truncated: boolean }>} */
   const rowCache = new Map()
+  // A removed data source must never come back to life: a refresh that was
+  // already collecting would otherwise write its snapshot after the purge.
+  const retired = new Set()
   let loaded = false
 
   function notify(reason) {
@@ -167,6 +170,7 @@ export function createStore({ dir, logger, limits }) {
    * @param {{ retention: 'replace'|'append'|'window', windowDays?: number, truncated: boolean, now: number }} plan
    */
   async function writeSnapshot(dataSourceId, rows, plan) {
+    if (retired.has(dataSourceId)) throw new Error('the data source was deleted; discarding this refresh')
     const paths = snapshotPaths(dataSourceId)
     const previous = (await readMeta(dataSourceId)) ?? { revision: 0 }
     const revision = (previous.revision ?? 0) + 1
@@ -223,6 +227,30 @@ export function createStore({ dir, logger, limits }) {
     await rm(scriptDir(dataSourceId), { recursive: true, force: true })
   }
 
+  /**
+   * Delete a data source's files for good and refuse later writes for its id.
+   * Used when the source itself is removed; a refresh already in flight waits
+   * for the tombstone instead of resurrecting the directory.
+   */
+  async function retireSource(dataSourceId) {
+    retired.add(dataSourceId)
+    rowCache.delete(dataSourceId)
+    await rm(snapshotPaths(dataSourceId).base, { recursive: true, force: true })
+    await rm(scriptDir(dataSourceId), { recursive: true, force: true })
+  }
+
+  /** Rows and on-disk bytes of one source's snapshot, for the deletion prompt. */
+  async function snapshotInfo(dataSourceId) {
+    const meta = await readMeta(dataSourceId)
+    let bytes = 0
+    try {
+      bytes = (await stat(snapshotPaths(dataSourceId).data)).size
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+    return { rows: meta?.rows ?? 0, bytes, ranAt: meta?.ranAt ?? null }
+  }
+
   function onChange(listener) {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -248,6 +276,8 @@ export function createStore({ dir, logger, limits }) {
     writeSnapshot,
     dropSnapshot,
     removeSnapshot,
+    retireSource,
+    snapshotInfo,
     onChange,
     notify,
     newId,

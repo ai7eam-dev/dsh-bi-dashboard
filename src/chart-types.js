@@ -395,6 +395,13 @@ export const HELP = {
       valueFormat: '格值格式，如 "+0.00%"',
     },
   },
+  deletion: {
+    tool: 'dashboard_delete',
+    ask: '删除独占数据源的看板时，工具会先问用户两个问题：停掉自动更新？删掉历史数据？宿主没有用户界面时返回 needsDecision 和现成的提问文本。',
+    explicit: '用户已经明确时传 stopRefresh 和 deleteData（两个都要传），跳过重复确认。',
+    shared: '数据源被别的看板共用时只删看板，数据源、自动更新和历史数据都保留。',
+    detached: '删板时选择保留数据源，它会在 dashboard_list 的 detachedSources 里出现（paused 表示已停止自动更新，但定义和周期还在）；dashboard_delete({ dataSourceId }) 可整份清理。',
+  },
   interaction: {
     dashboardFilter: '卡片 actions/brush 写入看板级筛选；query.filter 的 value 写 "$dashboardFilter.<名字>" 读取它',
   },

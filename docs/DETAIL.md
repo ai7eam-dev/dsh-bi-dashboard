@@ -652,6 +652,8 @@ DSH 不会自动升级第三方插件，但 npm 注册表安装的插件可以�
 
 **更新或卸载插件不会删除看板**：所有看板配置与行快照在 `<DSH_HOME>/bi-dashboard/`（Windows 一般是 `C:\Users\<你>\.dsh\bi-dashboard\`），插件包只包含代码。只有主动删除看板，或手动删除该数据目录，才会丢数据。
 
+**删除看板会先问数据怎么处理**：如果这块板独占一个数据源，而且该数据源还有自动更新或已存行数，`dashboard_delete` 会先问用户两件事——要不要停掉自动更新、要不要删掉历史数据。两个都选「删」才会连数据源和快照一起清掉；只停更新会把数据源标记为 `paused`（定义和刷新周期都保留，只是不再跑）；只删数据会让自动更新在下次 tick 时重新写入。被其它看板共用的数据源不会被动到。用户已经明确时，agent 直接传 `stopRefresh` 和 `deleteData` 跳过确认。
+
 非注册表安装的更新方式：
 
 | 安装方式 | 更新方式 |
@@ -666,6 +668,7 @@ DSH 不会自动升级第三方插件，但 npm 注册表安装的插件可以�
 
 - 看板、数据源定义：`<DSH_HOME>/bi-dashboard/state.json`
 - 行数据快照：`<DSH_HOME>/bi-dashboard/snapshots/<数据源id>/`
+- 删板后保留的数据源：仍在上面的 `state.json` 里（没有看板引用，`detachedAt` 有值；选了停更的还会带 `paused: true`），会出现在 `dashboard_list` 的 `detachedSources`；用 `dashboard_delete({ dataSourceId })` 整份清理
 - 采集脚本：放在工作区或插件数据目录（由 agent 指定，注册时会告诉你路径）
 - 看板筛选与卡片控件的当前选择：浏览器 `localStorage`（键 `bid-interactions:v1`，按看板 id 分组存 `filters` 与 `controls`），不上传、不跨设备
 - 表格里手填的备注：浏览器 `localStorage`（键 `bid-notes:<看板id>:<卡片id>`），不上传

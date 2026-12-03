@@ -71,6 +71,12 @@ export function createRefresher({ store, config, logger, workspace }) {
           defaults: config,
           logger,
         })
+        // The board (and with it the source) may have been deleted while the
+        // collector ran; writing now would recreate the directory we just purged.
+        if (store.dataSource(dataSourceId) === undefined) {
+          log('info', `bi-dashboard: ${dataSourceId} was removed while collecting; discarding the result`)
+          return { ok: false, error: 'the data source was removed before the refresh finished' }
+        }
         const meta = await store.writeSnapshot(dataSourceId, result.rows, {
           retention: source.retention?.mode ?? 'replace',
           windowDays: source.retention?.days,
@@ -98,6 +104,12 @@ export function createRefresher({ store, config, logger, workspace }) {
         return { ok: true, rows: meta.rows, revision: meta.revision, truncated: meta.truncated }
       } catch (error) {
         const message = String(error?.message ?? error)
+        // A source removed while this run was in flight is not a failure worth
+        // recording (and its state entry is gone anyway).
+        if (store.dataSource(dataSourceId) === undefined) {
+          log('info', `bi-dashboard: ${dataSourceId} was removed while refreshing; discarding the error`)
+          return { ok: false, error: 'the data source was removed before the refresh finished' }
+        }
         await store.mutate((state) => {
           const target = state.dataSources[dataSourceId]
           if (target === undefined) return
@@ -129,7 +141,10 @@ export function createRefresher({ store, config, logger, workspace }) {
     if (stopped) return
     const now = Date.now()
     for (const source of Object.values(store.state.dataSources)) {
-      if (source.refresh?.mode === 'manual') continue
+      // `paused` is set when a dashboard deletion chose "stop updating": the
+      // definition (and its schedule) is kept so it can be resumed later, but
+      // nothing runs while it is detached.
+      if (source.refresh?.mode === 'manual' || source.paused === true) continue
       const due = source.status?.nextRunAt
       const nextRunAt = typeof due === 'number' ? due : computeNextRun(source, now)
       if (typeof due !== 'number') {
@@ -156,5 +171,12 @@ export function createRefresher({ store, config, logger, workspace }) {
     timer = null
   }
 
-  return { refresh, start, stop, get running() { return [...running.keys()] } }
+  /** Resolve when the run for this source (if any) has settled. */
+  function settled(dataSourceId) {
+    const task = running.get(dataSourceId)
+    if (task === undefined) return Promise.resolve()
+    return task.then(() => undefined, () => undefined)
+  }
+
+  return { refresh, start, stop, settled, get running() { return [...running.keys()] } }
 }

@@ -1,6 +1,7 @@
 // HTTP routes for the panel. Everything is POST + JSON on localhost; the body is
 // bounded, and every failure comes back as `{ ok: false, error }` rather than a
 // thrown handler (a throwing handler answers 400 with no detail).
+import { deletionPlan, deleteDashboard, purgeDataSource } from './deletion.js'
 import { buildView, invalidate } from './view.js'
 
 const MAX_BODY = 1 << 20
@@ -108,22 +109,45 @@ export function registerRoutes({ ctx, store, refresher, config }) {
       return { result }
     }),
 
+    // The panel has no delete affordance; this route serves host callers and
+    // scripts. It cannot ask a human, so it answers with the plan when a
+    // decision is required and expects an explicit stopRefresh + deleteData.
     post('/api/bi-dashboard/delete', async (body) => {
-      const id = String(body.dashboardId ?? '')
+      const purging = typeof body?.dataSourceId === 'string' && body.dataSourceId !== ''
+      if (purging) {
+        const purged = await purgeDataSource({ store, refresher, dataSourceId: body.dataSourceId })
+        if (purged.ok !== true) throw new Error(purged.error)
+        invalidate(body.dataSourceId)
+        return purged
+      }
+      const id = String(body?.dashboardId ?? '')
       const dashboard = store.dashboard(id)
       if (dashboard === undefined) throw new Error('unknown dashboard')
-      const dataSourceId = dashboard.dataSourceId
-      let droppedSource = false
-      await store.mutate((state) => {
-        state.dashboards = state.dashboards.filter((d) => d.id !== id)
-        if (state.focus?.dashboardId === id) state.focus = null
-        if (!state.dashboards.some((d) => d.dataSourceId === dataSourceId)) {
-          delete state.dataSources[dataSourceId]
-          droppedSource = true
+      const explicit = typeof body?.stopRefresh === 'boolean' && typeof body?.deleteData === 'boolean'
+      const plan = await deletionPlan(store, dashboard)
+      if (!explicit && !plan.shared && (plan.canStopRefresh || plan.canDeleteData)) {
+        return {
+          ok: false,
+          needsDecision: true,
+          dashboardId: plan.dashboardId,
+          title: plan.title,
+          canStopRefresh: plan.canStopRefresh,
+          canDeleteData: plan.canDeleteData,
+          hint: 'POST again with stopRefresh and deleteData (booleans); this route has no UI to ask the human.',
         }
+      }
+      if (plan.shared && explicit && (body.stopRefresh === true || body.deleteData === true)) {
+        throw new Error(`data source is shared with ${plan.sharedWith.map((other) => other.title).join(', ')}; only this dashboard can be removed`)
+      }
+      const result = await deleteDashboard({
+        store,
+        refresher,
+        dashboard,
+        stopRefresh: explicit ? body.stopRefresh : true,
+        deleteData: explicit ? body.deleteData : true,
       })
-      if (droppedSource) await store.removeSnapshot(dataSourceId)
-      return { deleted: id, dataSourceRemoved: droppedSource }
+      invalidate(dashboard.dataSourceId)
+      return result
     }),
 
     // Acknowledge the agent's "open this board" request so it does not fight the user.

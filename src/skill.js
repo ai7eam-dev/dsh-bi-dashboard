@@ -142,13 +142,22 @@ process.stdout.write('date,price\\n' + rows.map(r => \`\${r.date},\${r.price}\`)
 - 表格/联动不生效 → 看 warnings：cellStyle 字段名、rowGroupField 是否维度、控件/actions/brush 的字段与 dashboardFilter；echarts 字段被丢也会提示。
 - 筛选/透视/趋势不生效 → 看 warnings：看板筛选的字段是否在数据里、卡片有没有写 \`$dashboardFilter.<id>\`；pivot 是否恰好 2 维 1 指标、是否超过行/列基数；trend 有没有时间列、bucket 是否合法。
 
-## 七、别做的事
+## 七、删除看板（先问清楚数据怎么处理）
+
+用户说"删掉某块看板"时，**不要自己猜数据怎么处理**。\`dashboard_delete\` 在数据源独占、并且还有自动更新或已存数据时，会自动弹出确认问题：要不要停掉自动更新、要不要删掉历史数据。你只传 \`dashboardId\` 就行。
+
+- 用户已经说清：「连数据一起删」→ \`{ dashboardId, stopRefresh: true, deleteData: true }\`；「脚本停了，数据留着」→ \`{ stopRefresh: true, deleteData: false }\`；「让它继续跑，数据也留着」→ \`{ stopRefresh: false, deleteData: false }\`。两个参数要么都传，要么都不传。
+- 数据源被别的看板共用时，工具只删这块板，数据源、自动更新和历史数据都保留；要整份清理，先把那些看板也删掉。
+- 宿主没有用户界面时，工具返回 \`needsDecision\`、\`question\` 和 \`askUserQuestion\`：用 \`ask_user_question\` 把这些选项原样问用户，拿到答案后再带参数调用一次。
+- 删板后选择保留的数据源会出现在 \`dashboard_list.detachedSources\`；用户要清理时用 \`dashboard_delete({ dataSourceId })\`。
+
+## 八、别做的事
 
 - 不要为了联动而联动：没有联动需求的卡不要挂 actions/controls。
 - 不要用 \`echarts\` 透传写内建图型已经能做好的东西。
 - 不要为了好看而编造数据；取不到就如实说。
 - 不要建没有数据源的看板（接口不允许，必须先配好）。
-- 不要在用户没要求时删除看板。
+- 不要在用户没要求时删除看板，也不要在用户没确认数据去留时替用户决定 \`stopRefresh\` / \`deleteData\`。
 - 不要用 \`script\` 做用户没同意的写操作或高风险命令。
 `
 

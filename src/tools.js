@@ -8,6 +8,7 @@ import {
   TABLE_COLUMN_TYPES, ECHARTS_OPTION_KEYS, ECHARTS_SERIES_KEYS, HELP,
 } from './chart-types.js'
 import { normalizeDefinition, collect } from './datasource/index.js'
+import { deletionPlan, deletionPrompt, deletionQuestions, resolveDecisions, deleteDashboard, purgeDataSource } from './deletion.js'
 import { diagnose } from './diagnose.js'
 import { profile } from './query.js'
 import { newId, clamp, text } from './ids.js'
@@ -653,6 +654,29 @@ function summarizeColumns(columns, sample = 20) {
 }
 
 /**
+ * Ask the two deletion questions through the host's user-question seam. The
+ * seam is optional: without a human answerer (headless run, subagent) the tool
+ * falls back to returning the prompt for the model to relay in chat.
+ */
+async function askDeletionQuestions(ctx, exec, plan) {
+  const service = ctx.get('userQuestions')
+  if (service === undefined || typeof service?.ask !== 'function') return { status: 'unavailable' }
+  const agent = exec?.agent
+  if (agent === undefined) return { status: 'unavailable' }
+  const { questions } = deletionQuestions(plan)
+  if (questions.length === 0) return { status: 'unavailable' }
+  try {
+    const answer = await service.ask({ questions, agent, signal: exec?.signal })
+    return { status: 'answered', ...resolveDecisions(plan, answer) }
+  } catch (error) {
+    const code = error?.code
+    if (code === 'ASK_CANCELLED' || code === 'ASK_ABORTED') return { status: 'cancelled' }
+    if (code === 'NO_PROVIDER' || code === 'DELEGATED_CALLER' || code === 'CALLER_NOT_LIVE') return { status: 'unavailable' }
+    return { status: 'failed', message: String(error?.message ?? error) }
+  }
+}
+
+/**
  * Register every tool on the calling context.
  * @param {object} options
  */
@@ -690,7 +714,7 @@ export function registerTools({ ctx, store, refresher, config }) {
 
   register({
     name: 'dashboard_list',
-    description: 'List existing dashboards. Returns, per dashboard: id, title, data-source kind, row count, refresh schedule, last error, colorMap/groups, the current card ids/titles/viz, and the column names available for new cards. Call it before creating (to avoid duplicates) and before card_add/card_edit (to get the ids and field names).',
+    description: 'List existing dashboards. Returns, per dashboard: id, title, data-source kind, row count, refresh schedule, last error, colorMap/groups, the current card ids/titles/viz, and the column names available for new cards. When a deletion kept a data source, detachedSources lists those sources too (paused means it no longer refreshes; a live one keeps its schedule). Call it before creating (to avoid duplicates) and before card_add/card_edit (to get the ids and field names).',
     parameters: { type: 'object', properties: {} },
     output: OUT,
     async execute() {
@@ -717,7 +741,35 @@ export function registerTools({ ctx, store, refresher, config }) {
           lastError: source?.status?.lastError ?? null,
         })
       }
-      return { ok: true, dashboards }
+      // A board deleted with "keep the source" leaves a data source nobody reads.
+      // Surface it here so the redundancy is visible and purgeable instead of
+      // silently refreshing forever.
+      const attached = new Set(store.state.dashboards.map((dashboard) => dashboard.dataSourceId))
+      const detachedSources = []
+      for (const source of Object.values(store.state.dataSources)) {
+        if (attached.has(source.id)) continue
+        const info = await store.snapshotInfo(source.id)
+        detachedSources.push({
+          dataSourceId: source.id,
+          kind: source.kind,
+          detail: source.detail ?? '',
+          refresh: source.refresh ?? null,
+          paused: source.paused === true,
+          rows: info.rows,
+          bytes: info.bytes,
+          detachedAt: source.detachedAt ?? null,
+          lastOkAt: source.status?.lastOkAt ?? null,
+          lastError: source.status?.lastError ?? null,
+        })
+      }
+      return {
+        ok: true,
+        dashboards,
+        ...(detachedSources.length === 0 ? {} : {
+          detachedSources,
+          hint: 'detachedSources have no dashboard left. A live one still runs its schedule; purge one with dashboard_delete({ dataSourceId }).',
+        }),
+      }
     },
   })
 
@@ -1082,30 +1134,114 @@ export function registerTools({ ctx, store, refresher, config }) {
 
   register({
     name: 'dashboard_delete',
-    description: 'Delete a dashboard and, when no other dashboard uses it, its data source and snapshots. Only use it when the user asks to remove a board.',
+    description: 'Delete a dashboard. When its data source is exclusive and still has an automatic refresh schedule or stored rows, the user is first asked (through the UI) whether to stop the refresh and whether to delete the stored rows; pass stopRefresh and deleteData (both booleans) only when the user already decided. A data source shared with another dashboard is never touched. Pass dataSourceId instead to purge a detached source listed in dashboard_list.',
     parameters: {
       type: 'object',
-      properties: { dashboardId: { type: 'string' } },
-      required: ['dashboardId'],
+      properties: {
+        dashboardId: { type: 'string', description: 'Dashboard to delete. Omit when purging a detached data source.' },
+        dataSourceId: { type: 'string', description: 'Purge a data source that no dashboard uses (dashboard_list.detachedSources).' },
+        stopRefresh: { type: 'boolean', description: 'true stops the automatic refresh of an exclusive source; false keeps it running.' },
+        deleteData: { type: 'boolean', description: 'true deletes the stored rows (snapshot); false keeps them.' },
+      },
     },
     output: OUT,
-    async execute(args) {
-      const dashboard = store.dashboard(String(args?.dashboardId ?? ''))
-      if (dashboard === undefined) return fail('unknown dashboardId; call dashboard_list')
-      const dataSourceId = dashboard.dataSourceId
-      let droppedSource = false
-      await store.mutate((state) => {
-        state.dashboards = state.dashboards.filter((d) => d.id !== dashboard.id)
-        if (state.focus?.dashboardId === dashboard.id) state.focus = null
-        if (!state.dashboards.some((d) => d.dataSourceId === dataSourceId)) {
-          delete state.dataSources[dataSourceId]
-          droppedSource = true
+    async execute(args, exec) {
+      const dashboardId = typeof args?.dashboardId === 'string' ? args.dashboardId : ''
+      const dataSourceId = typeof args?.dataSourceId === 'string' ? args.dataSourceId : ''
+      const wantsStop = args?.stopRefresh
+      const wantsData = args?.deleteData
+      const explicit = wantsStop !== undefined || wantsData !== undefined
+      if (explicit && (typeof wantsStop !== 'boolean' || typeof wantsData !== 'boolean')) {
+        return fail(
+          'pass stopRefresh and deleteData together as booleans, or pass neither to ask the user',
+          'Both decisions belong to the user; guessing one of them is how data sources get orphaned.',
+        )
+      }
+      if (dashboardId === '' && dataSourceId === '') {
+        return fail('dashboardId is required (or dataSourceId to purge a detached source)', 'Call dashboard_list to get the ids.')
+      }
+      if (dashboardId !== '' && dataSourceId !== '') return fail('pass dashboardId or dataSourceId, not both')
+
+      if (dataSourceId !== '') {
+        if (explicit) {
+          return fail('dataSourceId purges the whole source; stopRefresh and deleteData do not apply', 'Pass only dataSourceId, or pass dashboardId with the two decisions.')
         }
-      })
-      // The rows and any collector live under the data source, so a board that
-      // owned the source must not leave the snapshot behind.
-      if (droppedSource) await store.removeSnapshot(dataSourceId)
-      return { ok: true, deleted: dashboard.id, title: dashboard.title, dataSourceRemoved: droppedSource }
+        const purged = await purgeDataSource({ store, refresher, dataSourceId })
+        if (purged.ok !== true) return fail(purged.error, 'Call dashboard_list to see detachedSources.')
+        invalidate(dataSourceId)
+        return purged
+      }
+
+      const dashboard = store.dashboard(dashboardId)
+      if (dashboard === undefined) return fail('unknown dashboardId; call dashboard_list')
+      const plan = await deletionPlan(store, dashboard)
+
+      if (plan.shared) {
+        if (explicit && (wantsStop === true || wantsData === true)) {
+          return fail(
+            `数据源还被其他看板共用（${plan.sharedWith.map((other) => other.title).join('、')}），不能停自动更新或删历史数据；要整份清理，先删掉那些看板`,
+            'Delete the other dashboards first, or pass stopRefresh:false and deleteData:false to remove only this board.',
+          )
+        }
+        const removed = await deleteDashboard({ store, refresher, dashboard, stopRefresh: false, deleteData: false })
+        invalidate(dashboard.dataSourceId)
+        return removed
+      }
+
+      // No schedule and no stored rows: a full cleanup removes nothing the user
+      // could miss, so there is nothing to ask.
+      if (!plan.canStopRefresh && !plan.canDeleteData) {
+        const removed = await deleteDashboard({ store, refresher, dashboard, stopRefresh: true, deleteData: true })
+        invalidate(dashboard.dataSourceId)
+        return removed
+      }
+
+      let stopRefresh = true
+      let deleteData = true
+      if (explicit) {
+        stopRefresh = wantsStop
+        deleteData = wantsData
+      } else {
+        const asked = await askDeletionQuestions(ctx, exec, plan)
+        if (asked.status === 'cancelled') {
+          return fail('the user cancelled; nothing was deleted', 'The dashboard, its data source and its snapshot are unchanged.')
+        }
+        if (asked.status === 'failed') {
+          return fail(`could not read the user's answer (${asked.message}); nothing was deleted`, 'Ask the user in chat, then call dashboard_delete again with stopRefresh and deleteData.')
+        }
+        if (asked.status !== 'answered') {
+          // No human UI in this composition (or the caller is a subagent):
+          // hand the model the exact prompt so it can ask in chat instead.
+          const { questions, text } = deletionPrompt(plan)
+          return {
+            ok: false,
+            error: {
+              message: 'the deletion needs the user\'s decision; nothing was deleted',
+              hint: 'Ask the user, then call dashboard_delete again with stopRefresh and deleteData (both booleans).',
+            },
+            needsDecision: true,
+            deleted: false,
+            dashboardId: plan.dashboardId,
+            dataSourceId: plan.dataSourceId,
+            title: plan.title,
+            dataSource: plan.dataSource,
+            sharedWith: plan.sharedWith,
+            canStopRefresh: plan.canStopRefresh,
+            canDeleteData: plan.canDeleteData,
+            question: text,
+            askUserQuestion: { questions },
+          }
+        }
+        if (asked.ok !== true) {
+          return fail(`could not read the user's answer (${asked.reason}); nothing was deleted`, 'Ask the user to pick one of the offered options, then call dashboard_delete again with stopRefresh and deleteData.')
+        }
+        stopRefresh = asked.stopRefresh
+        deleteData = asked.deleteData
+      }
+
+      const removed = await deleteDashboard({ store, refresher, dashboard, stopRefresh, deleteData })
+      invalidate(dashboard.dataSourceId)
+      return removed
     },
   })
 

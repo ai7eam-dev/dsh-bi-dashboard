@@ -2,14 +2,15 @@
 // engine, real tools, real adapters. Only the host services are stubbed.
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { existsSync } from 'node:fs'
 import { mkdtemp, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../src/index.js'
 import { buildView } from '../src/view.js'
 
-async function harness() {
-  const root = await mkdtemp(join(tmpdir(), 'bid-'))
+async function harness(options = {}) {
+  const root = options.root ?? await mkdtemp(join(tmpdir(), 'bid-'))
   const tools = new Map()
   const ctx = {
     logger: { info() {}, warn() {}, error() {}, debug() {} },
@@ -17,6 +18,7 @@ async function harness() {
       if (name === 'dshHomePath') return (...parts) => join(root, ...parts)
       if (name === 'tools') return { register: (definition) => { tools.set(definition.name, definition); return () => tools.delete(definition.name) } }
       if (name === 'workingDirectory') return { get: () => root }
+      if (name === 'userQuestions') return options.userQuestions
       return undefined
     },
     effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
@@ -215,7 +217,7 @@ test('card_add, card_edit and dashboard_open drive the same dashboard', async ()
   assert.equal(store.state.dashboards[0].cards.length, 2)
 })
 
-test('deleting a dashboard also removes its snapshot and data source', async () => {
+test('deleting a dashboard asks what to do with the data source', async () => {
   const { root, tools } = await harness()
   const file = join(root, 'gone.csv')
   await writeFile(file, 'a\n1\n')
@@ -225,16 +227,226 @@ test('deleting a dashboard also removes its snapshot and data source', async () 
   })
   assert.equal(created.ok, true)
   const snapshotDir = join(root, 'bi-dashboard', 'snapshots', created.dataSource.id)
-  const { existsSync } = await import('node:fs')
   assert.equal(existsSync(snapshotDir), true, 'the snapshot exists after creation')
 
-  const deleted = await tools.get('dashboard_delete').execute({ dashboardId: created.dashboardId })
+  // No answerer in this harness: the tool must hand the prompt back instead of
+  // deleting anything, because the user still has to decide about the rows.
+  const asked = await tools.get('dashboard_delete').execute({ dashboardId: created.dashboardId })
+  assert.equal(asked.ok, false)
+  assert.equal(asked.needsDecision, true)
+  assert.equal(asked.deleted, false)
+  assert.equal(asked.canStopRefresh, false, 'a manual source has no schedule to stop')
+  assert.equal(asked.canDeleteData, true)
+  assert.match(asked.question, /历史数据/)
+  assert.equal(asked.askUserQuestion.questions[0].id, 'deleteData')
+  assert.equal(existsSync(snapshotDir), true, 'a prompt must not remove data')
+
+  const deleted = await tools.get('dashboard_delete').execute({
+    dashboardId: created.dashboardId,
+    stopRefresh: true,
+    deleteData: true,
+  })
   assert.equal(deleted.ok, true)
   assert.equal(deleted.dataSourceRemoved, true)
   assert.equal(existsSync(snapshotDir), false, 'no orphan snapshot is left behind')
 
   const list = await tools.get('dashboard_list').execute({})
   assert.equal(list.dashboards.length, 0)
+  assert.equal(list.detachedSources, undefined)
+})
+
+test('a board with no schedule and no rows deletes without a question', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'empty.csv')
+  await writeFile(file, 'a,b\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'empty',
+    dataSource: { kind: 'file', config: { path: file } },
+  })
+  assert.equal(created.ok, true)
+  assert.equal(created.rows, 0)
+  const deleted = await tools.get('dashboard_delete').execute({ dashboardId: created.dashboardId })
+  assert.equal(deleted.ok, true, JSON.stringify(deleted))
+  assert.equal(deleted.dataSourceRemoved, true)
+})
+
+test('stopping the refresh keeps a detached source that can still be purged', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'keep.csv')
+  await writeFile(file, 'a\n1\n2\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'keep history',
+    dataSource: { kind: 'file', config: { path: file }, refresh: { mode: 'daily', at: '08:00' } },
+  })
+  const snapshotDir = join(root, 'bi-dashboard', 'snapshots', created.dataSource.id)
+
+  const deleted = await tools.get('dashboard_delete').execute({
+    dashboardId: created.dashboardId,
+    stopRefresh: true,
+    deleteData: false,
+  })
+  assert.equal(deleted.ok, true)
+  assert.equal(deleted.dataSourceRemoved, false)
+  assert.equal(deleted.refreshStopped, true)
+  assert.equal(deleted.dataRemoved, false)
+  assert.equal(deleted.detached, true)
+  assert.equal(existsSync(snapshotDir), true, 'the kept history stays on disk')
+
+  const list = await tools.get('dashboard_list').execute({})
+  assert.equal(list.dashboards.length, 0)
+  assert.equal(list.detachedSources.length, 1)
+  assert.equal(list.detachedSources[0].dataSourceId, created.dataSource.id)
+  assert.equal(list.detachedSources[0].paused, true, 'the schedule is paused')
+  assert.equal(list.detachedSources[0].refresh.mode, 'daily', 'the schedule definition is kept')
+  assert.equal(list.detachedSources[0].rows, 2)
+
+  const purged = await tools.get('dashboard_delete').execute({ dataSourceId: created.dataSource.id })
+  assert.equal(purged.ok, true)
+  assert.equal(purged.dataSourceRemoved, true)
+  assert.equal(existsSync(snapshotDir), false)
+  const after = await tools.get('dashboard_list').execute({})
+  assert.equal(after.detachedSources, undefined)
+})
+
+test('keeping the schedule leaves a detached source that keeps refreshing', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'ticking.csv')
+  await writeFile(file, 'a\n1\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'keep ticking',
+    dataSource: { kind: 'file', config: { path: file }, refresh: { mode: 'interval', every: '15m' } },
+  })
+
+  const deleted = await tools.get('dashboard_delete').execute({
+    dashboardId: created.dashboardId,
+    stopRefresh: false,
+    deleteData: false,
+  })
+  assert.equal(deleted.ok, true)
+  assert.equal(deleted.refreshStopped, false)
+  assert.equal(deleted.dataRemoved, false)
+
+  const list = await tools.get('dashboard_list').execute({})
+  assert.equal(list.detachedSources.length, 1)
+  assert.equal(list.detachedSources[0].refresh.mode, 'interval')
+  assert.equal(list.detachedSources[0].refresh.every, '15m')
+  assert.equal(list.detachedSources[0].detachedAt > 0, true)
+})
+
+test('a data source shared with another dashboard is never stopped or purged', async () => {
+  const first = await harness()
+  const file = join(first.root, 'shared.csv')
+  await writeFile(file, 'a\n1\n')
+  const created = await first.tools.get('dashboard_create').execute({
+    title: 'shared source',
+    dataSource: { kind: 'file', config: { path: file }, refresh: { mode: 'daily', at: '08:00' } },
+  })
+  // Put a second board on the same source, the way a reused source would look.
+  const { createStore } = await import('../src/store.js')
+  const disk = createStore({ dir: join(first.root, 'bi-dashboard'), logger: ctx_logger(), limits: { maxRows: 1000, maxBytes: 1e7 } })
+  await disk.load()
+  const original = disk.dashboard(created.dashboardId)
+  await disk.mutate((state) => {
+    state.dashboards.push({ ...JSON.parse(JSON.stringify(original)), id: 'db_shared_copy', title: 'another board' })
+  })
+
+  const { tools } = await harness({ root: first.root })
+  const refused = await tools.get('dashboard_delete').execute({
+    dashboardId: created.dashboardId,
+    stopRefresh: true,
+    deleteData: true,
+  })
+  assert.equal(refused.ok, false)
+  assert.match(refused.error.message, /共用/)
+
+  const purgeAttached = await tools.get('dashboard_delete').execute({ dataSourceId: created.dataSource.id })
+  assert.equal(purgeAttached.ok, false, 'a source with a board must not be purged by id')
+  assert.match(purgeAttached.error.message, /still used/)
+
+  const removed = await tools.get('dashboard_delete').execute({ dashboardId: created.dashboardId })
+  assert.equal(removed.ok, true)
+  assert.equal(removed.dataSourceRemoved, false)
+  assert.equal(removed.dataSourceKept, true)
+  assert.equal(removed.sharedWith.length, 1)
+  const after = await tools.get('dashboard_list').execute({})
+  assert.equal(after.dashboards.length, 1)
+  assert.equal(after.detachedSources, undefined, 'the source still has a board')
+})
+
+test('the delete tool asks the user through the question seam', async () => {
+  const calls = []
+  const userQuestions = {
+    async ask(request) {
+      calls.push(request)
+      return {
+        answers: [
+          { id: 'stopRefresh', selected: ['停掉自动更新（推荐）'] },
+          { id: 'deleteData', selected: ['保留历史数据'] },
+        ],
+      }
+    },
+  }
+  const { root, tools } = await harness({ userQuestions })
+  const file = join(root, 'ask.csv')
+  await writeFile(file, 'a\n1\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'ask me',
+    dataSource: { kind: 'file', config: { path: file }, refresh: { mode: 'daily', at: '08:00' } },
+  })
+
+  const result = await tools.get('dashboard_delete').execute(
+    { dashboardId: created.dashboardId },
+    { agent: { id: 'agent' }, signal: undefined },
+  )
+  assert.equal(result.ok, true)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].questions.map((question) => question.id), ['stopRefresh', 'deleteData'])
+  assert.equal(result.refreshStopped, true)
+  assert.equal(result.dataRemoved, false)
+  const list = await tools.get('dashboard_list').execute({})
+  assert.equal(list.detachedSources.length, 1)
+})
+
+test('a dismissed confirmation leaves the dashboard and its data untouched', async () => {
+  const userQuestions = {
+    async ask() {
+      const error = new Error('cancelled by the user')
+      error.code = 'ASK_CANCELLED'
+      throw error
+    },
+  }
+  const { root, tools } = await harness({ userQuestions })
+  const file = join(root, 'cancel.csv')
+  await writeFile(file, 'a\n1\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'cancel me',
+    dataSource: { kind: 'file', config: { path: file }, refresh: { mode: 'daily', at: '08:00' } },
+  })
+
+  const result = await tools.get('dashboard_delete').execute(
+    { dashboardId: created.dashboardId },
+    { agent: { id: 'agent' } },
+  )
+  assert.equal(result.ok, false)
+  assert.match(result.error.message, /cancelled/)
+  const list = await tools.get('dashboard_list').execute({})
+  assert.equal(list.dashboards.length, 1)
+  assert.equal(existsSync(join(root, 'bi-dashboard', 'snapshots', created.dataSource.id)), true)
+})
+
+test('one decision without the other is rejected instead of guessed', async () => {
+  const { root, tools } = await harness()
+  const file = join(root, 'half.csv')
+  await writeFile(file, 'a\n1\n')
+  const created = await tools.get('dashboard_create').execute({
+    title: 'half decided',
+    dataSource: { kind: 'file', config: { path: file }, refresh: { mode: 'daily', at: '08:00' } },
+  })
+  const result = await tools.get('dashboard_delete').execute({ dashboardId: created.dashboardId, stopRefresh: true })
+  assert.equal(result.ok, false)
+  assert.match(result.error.message, /together/)
+  const list = await tools.get('dashboard_list').execute({})
+  assert.equal(list.dashboards.length, 1)
 })
 
 test('a missing collector script is named, not reported as a bare ENOENT', async () => {
