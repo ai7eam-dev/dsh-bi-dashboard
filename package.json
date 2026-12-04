@@ -1,6 +1,6 @@
 {
   "name": "dsh-bi-dashboard",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "type": "module",
   "description": "Agent-driven BI dashboards for DeepSeek Harness: tell the agent what to chart, it builds the data source, the refresh schedule and the charts, and you read them in the left sidebar every day.",
   "keywords": [

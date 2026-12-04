@@ -179,7 +179,7 @@ export function registerSkill({ ctx }) {
     // without `source` fails with "loaded skill ... source must be a string".
     source: 'dsh-bi-dashboard',
     invocation: { modelInvocable: true, userInvocable: false },
-    metadata: { plugin: 'dsh-bi-dashboard', version: '0.3.2' },
+    metadata: { plugin: 'dsh-bi-dashboard', version: '0.4.0' },
   })
   return typeof dispose === 'function' ? dispose : () => {}
 }

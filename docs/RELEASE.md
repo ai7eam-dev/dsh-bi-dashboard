@@ -31,7 +31,7 @@ git add -A && git commit -m "release: v0.3.0"
 git tag v0.3.0 && git push origin main --tags
 ```
 
-CI 会：校验 tag 与 `package.json` 版本一致 → 校验 `lib/client.js` 不是过期产物 → 跑全部测试（当前 109 个）→ `npm stage publish`。
+CI 会：校验 tag 与 `package.json` 版本一致 → 校验 `lib/client.js` 不是过期产物 → 跑全部测试（当前 120 个）→ `npm stage publish`。
 
 ## 批准
 
