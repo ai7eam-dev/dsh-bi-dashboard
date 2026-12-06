@@ -9,6 +9,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChartCard } from './ChartCard.jsx'
 import { CSS, STYLE_ID } from './styles.js'
 import { readTheme, watchTheme } from './theme.js'
+import { addMonths, monthMatrix, parseIsoDate, startOfMonth, todayIso } from './date.js'
 
 const POLL_MS = 4000
 const INTERACTION_KEY = 'bid-interactions:v1'
@@ -190,6 +191,101 @@ function MultiFilter({ widget, value, onChange, t }) {
   )
 }
 
+/**
+ * A self-drawn date field: 26px control, a calendar popover, and the same
+ * geometry as the select widgets next to it. The host <input type="date">
+ * brings its own locale, size and focus ring, which read as a different
+ * component — this keeps one control language across the filter bar.
+ */
+function DateField({ value, placeholder, ariaLabel, onChange, t }) {
+  const [open, setOpen] = useState(false)
+  const [view, setView] = useState(() => startOfMonth(parseIsoDate(value) ?? new Date()))
+  const rootRef = useRef(null)
+  const selected = typeof value === 'string' ? value : ''
+  const today = todayIso()
+
+  useEffect(() => {
+    if (!open) return undefined
+    const onPointerDown = (event) => {
+      if (rootRef.current !== null && !rootRef.current.contains(event.target)) setOpen(false)
+    }
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  const toggle = () => {
+    if (!open) setView(startOfMonth(parseIsoDate(selected) ?? new Date()))
+    setOpen((current) => !current)
+  }
+  const pick = (iso) => {
+    onChange(iso)
+    setOpen(false)
+  }
+
+  const cells = monthMatrix(view.getFullYear(), view.getMonth())
+  const weekdays = t('date.weekdays').split(',')
+
+  return (
+    <div className="bid-date" ref={rootRef}>
+      <button
+        type="button"
+        className="bid-date-btn"
+        data-empty={selected === '' ? 'true' : undefined}
+        aria-label={ariaLabel}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={toggle}
+      >
+        <svg className="bid-date-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <rect x="2" y="3.2" width="12" height="10.8" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M2 6.6h12M5.6 1.9v2.4M10.4 1.9v2.4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+        </svg>
+        <span className="bid-date-text">{selected === '' ? placeholder : selected}</span>
+      </button>
+      {open && (
+        <div className="bid-date-pop" role="dialog" aria-label={ariaLabel}>
+          <div className="bid-cal-head">
+            <button type="button" className="bid-cal-nav" data-nav="prev" aria-label={t('date.prev')} onClick={() => setView((current) => addMonths(current, -1))}>‹</button>
+            <span className="bid-cal-title">{t('date.monthTitle', { year: view.getFullYear(), month: view.getMonth() + 1 })}</span>
+            <button type="button" className="bid-cal-nav" data-nav="next" aria-label={t('date.next')} onClick={() => setView((current) => addMonths(current, 1))}>›</button>
+          </div>
+          <div className="bid-cal-week">
+            {weekdays.map((name) => <span key={name}>{name}</span>)}
+          </div>
+          <div className="bid-cal-grid">
+            {cells.map((cell) => (
+              <button
+                key={cell.iso}
+                type="button"
+                className="bid-cal-day"
+                data-iso={cell.iso}
+                data-outside={cell.outside ? 'true' : undefined}
+                data-today={cell.iso === today ? 'true' : undefined}
+                aria-selected={cell.iso === selected}
+                aria-label={cell.iso}
+                onClick={() => pick(cell.iso)}
+              >
+                {cell.day}
+              </button>
+            ))}
+          </div>
+          <div className="bid-cal-foot">
+            <button type="button" className="bid-cal-action" onClick={() => pick(today)}>{t('date.today')}</button>
+            <button type="button" className="bid-cal-action" data-muted="true" onClick={() => { onChange(null); setOpen(false) }}>{t('date.clear')}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** One declarative dashboard filter widget. */
 function FilterWidget({ widget, value, onChange, t }) {
   const label = widget.label ?? widget.id
@@ -198,14 +294,16 @@ function FilterWidget({ widget, value, onChange, t }) {
     return <MultiFilter widget={widget} value={value} onChange={onChange} t={t} />
   }
   if (widget.type === 'date') {
+    const current = typeof value === 'string' ? value : (typeof value?.from === 'string' ? value.from : '')
     return (
       <div className="bid-widget">
         <span className="bid-widget-label">{label}{required}</span>
-        <input
-          type="date"
-          className="bid-widget-input"
-          value={typeof value === 'string' ? value : (value?.from ?? '')}
-          onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)}
+        <DateField
+          value={current}
+          placeholder={t('date.placeholder')}
+          ariaLabel={label}
+          t={t}
+          onChange={(next) => onChange(next === null || next === '' ? null : next)}
         />
       </div>
     )
@@ -216,25 +314,25 @@ function FilterWidget({ widget, value, onChange, t }) {
       <div className="bid-widget">
         <span className="bid-widget-label">{label}{required}</span>
         <div className="bid-widget-range">
-          <input
-            type="date"
-            className="bid-widget-input"
-            value={range.from ?? ''}
-            aria-label={`${label} 起`}
-            onChange={(event) => {
-              const next = { from: event.target.value || undefined, to: range.to }
-              onChange(isEmptyFilterValue(next) ? null : next)
+          <DateField
+            value={typeof range.from === 'string' ? range.from : ''}
+            placeholder={t('date.from')}
+            ariaLabel={t('date.fromLabel', { label })}
+            t={t}
+            onChange={(next) => {
+              const value2 = { from: next ?? undefined, to: range.to }
+              onChange(isEmptyFilterValue(value2) ? null : value2)
             }}
           />
-          <span className="bid-range-sep">~</span>
-          <input
-            type="date"
-            className="bid-widget-input"
-            value={range.to ?? ''}
-            aria-label={`${label} 止`}
-            onChange={(event) => {
-              const next = { from: range.from, to: event.target.value || undefined }
-              onChange(isEmptyFilterValue(next) ? null : next)
+          <span className="bid-range-sep" aria-hidden="true" />
+          <DateField
+            value={typeof range.to === 'string' ? range.to : ''}
+            placeholder={t('date.to')}
+            ariaLabel={t('date.toLabel', { label })}
+            t={t}
+            onChange={(next) => {
+              const value2 = { from: range.from, to: next ?? undefined }
+              onChange(isEmptyFilterValue(value2) ? null : value2)
             }}
           />
         </div>

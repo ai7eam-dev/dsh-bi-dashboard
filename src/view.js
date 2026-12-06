@@ -36,6 +36,10 @@ function columnsOf(query, metricKeys) {
       kind: 'metric',
       agg: metric.agg,
       ...(metric.field === undefined ? {} : { field: metric.field }),
+      // Presentation travels with the column so renderers do not re-derive it.
+      ...(metric.label === undefined ? {} : { label: metric.label }),
+      ...(metric.format === undefined ? {} : { format: metric.format }),
+      ...(metric.unit === undefined ? {} : { unit: metric.unit }),
     })
   })
   return columns

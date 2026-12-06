@@ -5,7 +5,7 @@
 // preset per type so spacing, type sizes, legends, tooltips and number formats
 // stay consistent across every card.
 import { formatNumber } from './theme.js'
-import { resolveColor, withAlpha, asNumber, aliasMap, resolveName, formatCellValue } from './dynamic.js'
+import { resolveColor, withAlpha, asNumber, aliasMap, resolveName, formatCellValue, readableOn } from './dynamic.js'
 
 const FONT = 12
 const ECHARTS_TOP_KEYS = [
@@ -45,11 +45,13 @@ export function metricSuffix(metric) {
 }
 
 function axisCommon(theme) {
+  // Ant Design / AntV charts carry hierarchy with a single hairline grid and no
+  // axis rule; dashed split lines read as "engineering drawing", solid as product.
   return {
-    axisLine: { lineStyle: { color: theme.border } },
+    axisLine: { show: false },
     axisTick: { show: false },
-    axisLabel: { color: theme.muted, fontSize: FONT },
-    splitLine: { lineStyle: { color: theme.border, type: 'dashed' } },
+    axisLabel: { color: theme.muted, fontSize: 11, margin: 8 },
+    splitLine: { lineStyle: { color: theme.divider ?? theme.border, width: 1 } },
   }
 }
 
@@ -61,13 +63,17 @@ function baseOption(theme, format) {
   return {
     animationDuration: 320,
     color: theme.palette,
-    textStyle: { fontFamily: 'inherit', color: theme.text, fontSize: FONT },
-    grid: { left: 8, right: 12, top: 28, bottom: 8, containLabel: true },
+    textStyle: { fontFamily: theme.fontFamily ?? 'inherit', color: theme.text, fontSize: FONT },
+    grid: { left: 4, right: 8, top: 24, bottom: 4, containLabel: true },
     tooltip: {
       trigger: 'axis',
+      confine: true,
       backgroundColor: theme.bg,
       borderColor: theme.border,
+      borderWidth: 1,
+      padding: [8, 10],
       textStyle: { color: theme.text, fontSize: FONT },
+      extraCssText: `border-radius:8px;box-shadow:${theme.dark ? '0 8px 24px rgba(0,0,0,.45)' : '0 6px 16px rgba(15,17,21,.10), 0 2px 6px rgba(15,17,21,.06)'};`,
       axisPointer: { lineStyle: { color: theme.border } },
       valueFormatter: (value) => valueText(value, format, theme),
     },
@@ -78,7 +84,10 @@ function baseOption(theme, format) {
       left: 0,
       itemWidth: 8,
       itemHeight: 8,
-      textStyle: { color: theme.muted, fontSize: FONT },
+      itemGap: 14,
+      icon: 'circle',
+      padding: [0, 0, 2, 0],
+      textStyle: { color: theme.muted, fontSize: 11 },
     },
   }
 }
@@ -91,17 +100,56 @@ export function seriesColor(name, index, card, theme) {
   return theme.palette[index % theme.palette.length]
 }
 
+/**
+ * Optional per-metric presentation declared as { label?, format?, unit? }.
+ * The host carries it on data.columns, in the same order as data.metrics.
+ */
+export function metricMeta(data, index) {
+  const columns = Array.isArray(data?.columns) ? data.columns : []
+  const metricColumns = columns.filter((column) => column !== null && typeof column === 'object' && column.kind === 'metric')
+  const column = metricColumns[index]
+  if (column === null || column === undefined) return {}
+  return {
+    ...(typeof column.label === 'string' && column.label !== '' ? { label: column.label } : {}),
+    ...(typeof column.format === 'string' && column.format !== '' ? { format: column.format } : {}),
+    ...(typeof column.unit === 'string' && column.unit !== '' ? { unit: column.unit } : {}),
+  }
+}
+
+/** Label with its unit folded in once: 收入（亿元）. */
+export function metricDisplayLabel(metric, data, index, locale) {
+  const meta = metricMeta(data, index)
+  const base = meta.label ?? metricLabel(metric, locale)
+  return meta.unit === undefined ? base : `${base}（${meta.unit}）`
+}
+
+/**
+ * One number, one format: a metric's own format wins over the card fallback,
+ * and the unit is appended only at the place it is shown.
+ */
+export function formatMetricValue(value, meta, fallback, locale, options = {}) {
+  const format = meta?.format ?? fallback
+  const text = format === undefined ? formatNumber(value, locale) : formatCellValue(value, format, locale)
+  if (meta?.unit === undefined || options.unit === false) return text
+  // "75%" not "75 %"; every other unit gets a thin space-ish separator.
+  const joiner = meta.unit === '%' || meta.unit === '％' ? '' : ' '
+  return `${text}${joiner}${meta.unit}`
+}
+
 function seriesFrom(rows, metric, type, theme) {
   return {
     name: metricLabel(metric, theme.locale),
-    type,
+    // "area" is a line series with a fill, not an ECharts series type.
+    type: type === 'area' ? 'line' : type,
     data: rows.map((row) => row[metric]),
     smooth: type === 'line' || type === 'area',
-    showSymbol: rows.length <= 40,
-    symbolSize: 5,
+    showSymbol: rows.length <= 24,
+    symbolSize: 4,
     lineStyle: { width: 2 },
-    areaStyle: type === 'line' || type === 'area' ? { opacity: 0.12 } : undefined,
-    barMaxWidth: 26,
+    // Only an "area" chart fills under the line. Filling every line chart stacks
+    // overlapping translucent bands until a multi-metric card turns muddy.
+    areaStyle: type === 'area' ? { opacity: 0.14 } : undefined,
+    barMaxWidth: 24,
     emphasis: { focus: 'series' },
   }
 }
@@ -174,7 +222,13 @@ function multiSeries(rows, dimensions, metrics, type, theme, options = {}) {
     ? pivot(rows, xDimension, seriesDimension, metrics[0]).xs
     : rows.map((row) => String(row[xDimension] ?? ''))
   const axis = axisCommon(theme)
-  const valueLabel = { ...axis.axisLabel, formatter: (value) => formatNumber(value, theme.locale) }
+  const data = options.data ?? {}
+  const metas = metrics.map((_, index) => metricMeta(data, index))
+  const queryFormat = options.query?.valueFormat
+  const valueLabel = {
+    ...axis.axisLabel,
+    formatter: (value) => formatMetricValue(value, metas[0], queryFormat, theme.locale),
+  }
   // Time series must not be forced to a zero baseline: a 3.2–3.9 price band
   // flattened onto 0–5 reads as "no change at all".
   const startAtZero = type === 'bar' || type === 'hbar'
@@ -194,6 +248,15 @@ function multiSeries(rows, dimensions, metrics, type, theme, options = {}) {
     }
     option.yAxis = { type: 'value', ...axis, scale: !startAtZero, axisLabel: valueLabel }
   }
+  // Bars grow from a baseline, so they keep one hairline axis rule; lines read
+  // better floating on the grid alone.
+  // Vertical bars stand on the category axis at the bottom; horizontal bars
+  // stand on the category axis at the left. Lines keep no axis rule at all.
+  const baseline = { show: true, lineStyle: { color: theme.divider ?? theme.border } }
+  if (type === 'bar' || type === 'hbar') {
+    if (horizontal) option.yAxis = { ...option.yAxis, axisLine: baseline }
+    else option.xAxis = { ...option.xAxis, axisLine: baseline }
+  }
 
   const card = { colorMap: options.colorMap }
   if (split) {
@@ -206,23 +269,28 @@ function multiSeries(rows, dimensions, metrics, type, theme, options = {}) {
         type: type === 'area' ? 'line' : type,
         data: entry.data,
         smooth: type === 'line' || type === 'area',
-        showSymbol: categories.length <= 40,
-        symbolSize: 5,
-        itemStyle: { color },
+        showSymbol: categories.length <= 24,
+        symbolSize: 4,
+        itemStyle: { color, ...(type === 'bar' ? { borderRadius: [3, 3, 0, 0] } : {}) },
         lineStyle: { width: 2, color },
-        areaStyle: type === 'area' ? { opacity: 0.12, color } : undefined,
-        barMaxWidth: 26,
+        areaStyle: type === 'area' ? { opacity: 0.14, color } : undefined,
+        barMaxWidth: 24,
         emphasis: { focus: 'series' },
+        tooltip: { valueFormatter: (value) => formatMetricValue(value, metas[0], queryFormat, theme.locale) },
       }
     })
   } else {
     option.legend = { ...option.legend, show: metrics.length > 1 }
     option.series = metrics.map((metric, index) => {
-      const series = seriesFrom(rows, metric, type === 'area' ? 'line' : type, theme)
+      const series = seriesFrom(rows, metric, type, theme)
       const color = seriesColor(metricLabel(metric, theme.locale), index, card, theme)
+      // Legend/label carries the unit; the colour lookup keeps the base label so
+      // a dashboard colorMap keyed by "收入" still matches "收入（亿元）".
+      series.name = metricDisplayLabel(metric, data, index, theme.locale)
       series.itemStyle = { ...(series.itemStyle ?? {}), color }
       if (series.lineStyle !== undefined) series.lineStyle = { ...series.lineStyle, color }
       if (series.areaStyle !== undefined) series.areaStyle = { ...series.areaStyle, color }
+      series.tooltip = { valueFormatter: (value) => formatMetricValue(value, metas[index], queryFormat, theme.locale) }
       return series
     })
   }
@@ -232,6 +300,10 @@ function multiSeries(rows, dimensions, metrics, type, theme, options = {}) {
     for (const series of option.series) {
       series.areaStyle = undefined
       series.smooth = false
+      series.itemStyle = {
+        ...(series.itemStyle ?? {}),
+        borderRadius: horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0],
+      }
       // A bar near the top of a 0-based axis looks the same as its neighbour;
       // the printed value is what makes the comparison exact.
       if (labelBars) {
@@ -259,12 +331,13 @@ export function donutGeometry(layout) {
   }
 }
 
-function pieOption(rows, dimension, metric, theme, donut, wide, colorMap, format) {
+function pieOption(rows, dimension, metric, theme, donut, wide, colorMap, format, cardData) {
   const option = baseOption(theme, format)
+  const meta = metricMeta(cardData, 0)
   option.tooltip = {
     ...option.tooltip,
     trigger: 'item',
-    formatter: (params) => `${params.marker}${params.name}  ${formatNumber(params.value, theme.locale)} (${params.percent}%)`,
+    formatter: (params) => `${params.marker}${params.name}  ${formatMetricValue(params.value, meta, format, theme.locale)} (${params.percent}%)`,
   }
   // A four-column card is too narrow for a right-hand legend: it lands on the
   // ring. Narrow cards get a bottom legend and a smaller radius instead.
@@ -296,7 +369,7 @@ function pieOption(rows, dimension, metric, theme, donut, wide, colorMap, format
     return {
       name,
       value: row[metric],
-      itemStyle: { color: seriesColor(name, index, { colorMap }, theme), borderColor: theme.bg, borderWidth: 2 },
+      itemStyle: { color: seriesColor(name, index, { colorMap }, theme), borderColor: theme.bg, borderWidth: 2, borderRadius: 3 },
     }
   })
   option.series = [{
@@ -500,9 +573,13 @@ function heatmapOption(rows, dimensions, metrics, query, theme) {
   const numbers = cells.map((cell) => cell[2]).filter((value) => typeof value === 'number')
   const min = typeof query?.min === 'number' ? query.min : (numbers.length > 0 ? Math.min(...numbers) : 0)
   const max = typeof query?.max === 'number' ? query.max : (numbers.length > 0 ? Math.max(...numbers) : 1)
+  // A five-stop ramp instead of three: the jump from mid blue to #1d4ed8 made
+  // most cells look equally saturated. Modelled on the AntV blue ramp.
   const palette = Array.isArray(query?.colorScale) && query.colorScale.length >= 2
     ? query.colorScale
-    : (theme.dark ? ['#1e293b', '#2563eb', '#bfdbfe'] : ['#eff6ff', '#93c5fd', '#1d4ed8'])
+    : (theme.dark
+        ? ['#1b2a44', '#1f4a7a', '#2b6cb0', '#4d94ff', '#b7c8fe']
+        : ['#f0f7ff', '#cfe5ff', '#8fc3ff', '#4d94ff', '#1d6fe0'])
   const axis = axisCommon(theme)
   option.grid = { left: 8, right: 58, top: 20, bottom: 8, containLabel: true }
   option.xAxis = {
@@ -528,9 +605,9 @@ function heatmapOption(rows, dimensions, metrics, query, theme) {
     orient: 'vertical',
     right: 2,
     top: 'middle',
-    itemWidth: 8,
+    itemWidth: 10,
     itemHeight: Math.max(50, Math.min(140, ys.length * 12)),
-    textStyle: { color: theme.muted, fontSize: 10 },
+    textStyle: { color: theme.faint, fontSize: 10 },
     inRange: { color: palette },
   }
   option.tooltip = {
@@ -545,26 +622,70 @@ function heatmapOption(rows, dimensions, metrics, query, theme) {
     type: 'heatmap',
     data: cells,
     label: { show: query?.showLabel === true || (!dense && xs.length * ys.length <= 60), fontSize: 10, color: theme.text },
-    itemStyle: { borderColor: theme.bg, borderWidth: 1 },
-    emphasis: { itemStyle: { shadowBlur: 4, shadowColor: 'rgba(0,0,0,.2)' } },
+    // Borderless cells that share edges. Rounded corners leave a diamond of
+    // background at every four-cell junction, and a white 1px grid reads like a
+    // spreadsheet; a continuous surface is what a heatmap wants.
+    itemStyle: { borderRadius: 0 },
+    emphasis: { itemStyle: { shadowBlur: 6, shadowColor: theme.dark ? 'rgba(0,0,0,.5)' : 'rgba(15,17,21,.18)' } },
   }]
   return option
 }
 
-/** 漏斗：按阶段值从大到小。 */
-function funnelOption(rows, dimensions, metrics, query, theme) {
+/** One hue, lightening toward the card background: for ordered stages. */
+function ordinalRamp(count, theme) {
+  const base = hexToRgb(theme.accent) ?? [65, 118, 230]
+  const backdrop = hexToRgb(theme.bg) ?? [255, 255, 255]
+  const colors = []
+  for (let index = 0; index < count; index += 1) {
+    const t = count <= 1 ? 0 : (index / (count - 1)) * 0.66
+    const mixed = base.map((channel, i) => Math.round(channel + (backdrop[i] - channel) * t))
+    colors.push(`rgb(${mixed.join(',')})`)
+  }
+  return colors
+}
+
+/** One hue darkened by value: sequential encoding for area-sized marks. */
+function sequentialColor(value, min, max, theme) {
+  const base = hexToRgb(theme.accent) ?? [65, 118, 230]
+  const backdrop = hexToRgb(theme.bg) ?? [255, 255, 255]
+  const span = max - min
+  const t = span <= 0 ? 0.6 : 0.18 + 0.72 * ((value - min) / span)
+  const mixed = backdrop.map((channel, i) => Math.round(channel + (base[i] - channel) * t))
+  return `rgb(${mixed.join(',')})`
+}
+
+function hexToRgb(color) {
+  const match = /^#([0-9a-f]{6})$/i.exec(String(color ?? '').trim())
+  if (match === null) return undefined
+  const body = match[1]
+  return [parseInt(body.slice(0, 2), 16), parseInt(body.slice(2, 4), 16), parseInt(body.slice(4, 6), 16)]
+}
+
+/** 漏斗：按阶段值从大到小，逐级标注转化率。 */
+function funnelOption(rows, dimensions, metrics, query, theme, cardData) {
   const [dimension] = dimensions
   const metric = metrics[0]
   const base = baseOption(theme, query?.valueFormat)
   const data = rows
     .map((row) => ({ name: String(row[dimension] ?? ''), value: asNumber(row[metric]) ?? 0 }))
     .sort((a, b) => b.value - a.value)
+  const meta = metricMeta(cardData, 0)
+  const label = (entry) => formatMetricValue(entry.value, meta, query?.valueFormat, theme.locale)
   base.grid = undefined
   base.legend = { ...base.legend, show: false }
   base.tooltip = {
     ...base.tooltip,
     trigger: 'item',
-    formatter: (params) => `${params.marker}${params.name}  ${valueText(params.value, query?.valueFormat, theme)}`,
+    formatter: (params) => `${params.marker}${params.name}  ${label(params.data ?? { value: params.value })}`,
+  }
+  const ramp = ordinalRamp(data.length, theme)
+  // A funnel that only shows stage names is decoration: the number and the
+  // step-over-step conversion are the information.
+  const conversion = (index) => {
+    if (index === 0) return '100.0%'
+    const previous = data[index - 1].value
+    if (!previous) return ''
+    return formatCellValue(data[index].value / previous, '0.0%', theme.locale)
   }
   base.series = [{
     type: 'funnel',
@@ -574,19 +695,36 @@ function funnelOption(rows, dimensions, metrics, query, theme) {
     bottom: 10,
     sort: 'descending',
     gap: 2,
-    label: { show: true, position: 'inside', color: '#fff', fontSize: 11 },
+    minSize: '16%',
+    label: { show: true, position: 'inside', fontSize: 11, lineHeight: 14 },
     labelLine: { show: false },
-    itemStyle: { borderColor: theme.bg, borderWidth: 1 },
+    itemStyle: { borderColor: theme.bg, borderWidth: 1, borderRadius: 3 },
     emphasis: { label: { fontSize: 12 } },
-    data,
+    // Stages are ordered, so one hue lightening to the end reads better than
+    // four unrelated palette colours — and avoids borrowing green/amber that
+    // mean "up"/"warning" everywhere else on the dashboard.
+    data: data.map((entry, index) => {
+      const rate = conversion(index)
+      return {
+        ...entry,
+        itemStyle: { color: ramp[index] },
+        label: {
+          color: readableOn(ramp[index], theme),
+          formatter: () => (rate === '' ? `${entry.name}  ${label(entry)}` : `${entry.name}  ${label(entry)}\n转化 ${rate}`),
+        },
+      }
+    }),
   }]
   return base
 }
 
-/** 仪表盘：单值对标 min/max，可选 thresholds 分段。 */
-function gaugeOption(rows, metrics, query, theme) {
+/** 仪表盘：单值对标 min/max/target，可选 thresholds 分段。 */
+function gaugeOption(rows, metrics, query, theme, cardData) {
   const metric = metrics[0]
   const value = asNumber(rows[0]?.[metric]) ?? 0
+  const meta = metricMeta(cardData, 0)
+  const formatted = (number) => formatMetricValue(number, meta, query?.valueFormat, theme.locale)
+  const target = typeof query?.target === 'number' ? query.target : undefined
   const numbers = rows.map((row) => asNumber(row[metric])).filter((n) => n !== undefined)
   const min = typeof query?.min === 'number' ? query.min : 0
   const max = typeof query?.max === 'number' ? query.max : Math.max(...numbers, value * 1.2, 1)
@@ -607,7 +745,24 @@ function gaugeOption(rows, metrics, query, theme) {
   option.tooltip = {
     ...option.tooltip,
     trigger: 'item',
-    formatter: (params) => `${params.marker}${params.name}  ${valueText(params.value, query?.valueFormat, theme)}`,
+    formatter: (params) => `${params.marker}${params.name}  ${formatted(params.value)}`,
+  }
+  // Target and gap are the reason a gauge exists next to a KPI tile; print them
+  // under the big number instead of asking the reader to subtract.
+  if (target !== undefined) {
+    const gap = target - value
+    option.graphic = [{
+      type: 'text',
+      left: 'center',
+      top: '86%',
+      silent: true,
+      style: {
+        text: `目标 ${formatted(target)} · 差距 ${formatted(Math.abs(gap))}`,
+        fill: theme.faint,
+        fontSize: 11,
+        textAlign: 'center',
+      },
+    }]
   }
   option.series = [{
     type: 'gauge',
@@ -619,8 +774,9 @@ function gaugeOption(rows, metrics, query, theme) {
     axisLine: { lineStyle: { width: 12, color: axisColors } },
     axisTick: { show: false },
     splitLine: { show: false },
-    splitNumber: 5,
-    axisLabel: { color: theme.faint, fontSize: 10, distance: 8, formatter: (v) => valueText(v, query?.valueFormat, theme) },
+    splitNumber: 4,
+    // Four splits instead of five: six tick labels collide at card widths.
+    axisLabel: { color: theme.faint, fontSize: 9, distance: 6, formatter: (v) => valueText(v, query?.valueFormat, theme) },
     pointer: { width: 4, length: '58%', itemStyle: { color: theme.muted } },
     anchor: { show: false },
     detail: {
@@ -629,7 +785,7 @@ function gaugeOption(rows, metrics, query, theme) {
       fontWeight: 600,
       color: theme.text,
       offsetCenter: [0, '58%'],
-      formatter: (v) => valueText(v, query?.valueFormat, theme),
+      formatter: (v) => formatted(v),
     },
     title: { color: theme.faint, fontSize: 11, offsetCenter: [0, '82%'] },
     data: [{ value, name: metricLabel(metric, theme.locale) }],
@@ -638,19 +794,23 @@ function gaugeOption(rows, metrics, query, theme) {
 }
 
 /** 矩形树图：单维度 + 单指标。 */
-function treemapOption(rows, dimensions, metrics, query, theme) {
+function treemapOption(rows, dimensions, metrics, query, theme, cardData) {
   const [dimension] = dimensions
   const metric = metrics[0]
+  const meta = metricMeta(cardData, 0)
   const data = rows
     .map((row) => ({ name: String(row[dimension] ?? ''), value: asNumber(row[metric]) ?? 0 }))
     .filter((entry) => entry.value > 0)
+  const values = data.map((entry) => entry.value)
+  const low = values.length > 0 ? Math.min(...values) : 0
+  const high = values.length > 0 ? Math.max(...values) : 1
   const option = baseOption(theme, query?.valueFormat)
   option.grid = undefined
   option.legend = { ...option.legend, show: false }
   option.tooltip = {
     ...option.tooltip,
     trigger: 'item',
-    formatter: (params) => `${params.marker}${params.name}  ${valueText(params.value, query?.valueFormat, theme)}`,
+    formatter: (params) => `${params.marker}${params.name}  ${formatMetricValue(params.value, meta, query?.valueFormat, theme.locale)}`,
   }
   option.series = [{
     type: 'treemap',
@@ -664,14 +824,22 @@ function treemapOption(rows, dimensions, metrics, query, theme) {
     label: {
       show: true,
       fontSize: 11,
-      color: '#fff',
       overflow: 'truncate',
       formatter: (params) => `${params.name}
-${valueText(params.value, query?.valueFormat, theme)}`,
+${formatMetricValue(params.value, meta, query?.valueFormat, theme.locale, { unit: false })}`,
     },
     upperLabel: { show: false },
-    itemStyle: { borderColor: theme.bg, borderWidth: 1, gapWidth: 1 },
-    data,
+    itemStyle: { borderColor: theme.bg, borderWidth: 2, gapWidth: 2, borderRadius: 3 },
+    // Area already encodes size; colour encodes it a second time along one hue,
+    // so a treemap does not have to borrow green/amber that mean "up"/"warning".
+    data: data.map((entry) => {
+      const fill = sequentialColor(entry.value, low, high, theme)
+      return {
+        ...entry,
+        itemStyle: { color: fill, borderColor: theme.bg, borderWidth: 2, gapWidth: 2, borderRadius: 3 },
+        label: { color: readableOn(fill, theme) },
+      }
+    }),
   }]
   return option
 }
@@ -692,10 +860,10 @@ function radarOption(rows, dimensions, metrics, query, theme) {
     indicator: categories.map((name, index) => ({ name, max: indicatorMax[index], min: 0 })),
     radius: '62%',
     center: ['50%', '55%'],
-    axisName: { color: theme.muted, fontSize: 10 },
-    splitLine: { lineStyle: { color: theme.border } },
+    axisName: { color: theme.muted, fontSize: 11 },
+    splitLine: { lineStyle: { color: theme.divider ?? theme.border } },
     splitArea: { show: false },
-    axisLine: { lineStyle: { color: theme.border } },
+    axisLine: { lineStyle: { color: theme.divider ?? theme.border } },
   }
   option.series = metrics.map((key, index) => ({
     type: 'radar',
@@ -867,6 +1035,7 @@ function compositeOption(card, theme) {
       : multiSeries(rows, dimensions, metrics, panel.viz === 'area' ? 'area' : panel.viz, theme, {
           colorMap: card.colorMap,
           query: panel.query,
+          data: panel.data ?? {},
         })
     grids.push({ left: 8, right: 16, top: `${cursor}%`, height: `${heightPct}%`, containLabel: true })
     if (inner === null) {
@@ -929,25 +1098,25 @@ export function buildOption(card, theme) {
     case 'area':
       return metrics.length === 0 || dimension === undefined
         ? null
-        : multiSeries(rows, dimensions, metrics, card.viz, theme, { colorMap: card.colorMap, query })
+        : multiSeries(rows, dimensions, metrics, card.viz, theme, { colorMap: card.colorMap, query, data })
     case 'bar':
       return metrics.length === 0 || dimension === undefined
         ? null
-        : multiSeries(rows, dimensions, metrics, 'bar', theme, { colorMap: card.colorMap, query })
+        : multiSeries(rows, dimensions, metrics, 'bar', theme, { colorMap: card.colorMap, query, data })
     case 'hbar':
       return metrics.length === 0 || dimension === undefined
         ? null
-        : multiSeries(rows, dimensions, metrics.slice(0, 1), 'bar', theme, { horizontal: true, colorMap: card.colorMap, query })
+        : multiSeries(rows, dimensions, metrics.slice(0, 1), 'bar', theme, { horizontal: true, colorMap: card.colorMap, query, data })
     case 'pie':
-      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, false, wide, card.colorMap, query.valueFormat)
+      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, false, wide, card.colorMap, query.valueFormat, data)
     case 'donut':
-      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, true, wide, card.colorMap, query.valueFormat)
+      return metrics.length === 0 || dimension === undefined ? null : pieOption(rows, dimension, metrics[0], theme, true, wide, card.colorMap, query.valueFormat, data)
     case 'funnel':
-      return dimension === undefined || metrics.length === 0 ? null : funnelOption(rows, dimensions, metrics, query, theme)
+      return dimension === undefined || metrics.length === 0 ? null : funnelOption(rows, dimensions, metrics, query, theme, data)
     case 'gauge':
-      return metrics.length === 0 ? null : gaugeOption(rows, metrics, query, theme)
+      return metrics.length === 0 ? null : gaugeOption(rows, metrics, query, theme, data)
     case 'treemap':
-      return dimension === undefined || metrics.length === 0 ? null : treemapOption(rows, dimensions, metrics, query, theme)
+      return dimension === undefined || metrics.length === 0 ? null : treemapOption(rows, dimensions, metrics, query, theme, data)
     case 'radar':
       return dimension === undefined || metrics.length === 0 ? null : radarOption(rows, dimensions, metrics, query, theme)
     case 'pivot':

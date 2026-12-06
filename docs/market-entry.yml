@@ -8,6 +8,11 @@
 # CI checks on that repo: the package.json declares `dsh.bundle` (it does), the
 # repository is at least 1 day old, and the entry validates. The icon must be a
 # GitHub-hosted raster image (the SVG in this repo is not accepted there).
+#
+# Screenshots are NOT declared in this entry. The storefront (dsh-market detail
+# view) reads `screenshots.json` at the repository root next to package.json:
+# 1–8 relative image paths (png/jpg/webp). More than 8, or one missing file,
+# makes the market drop the whole declaration — `npm test` guards that now.
 url: https://github.com/ai7eam-dev/dsh-bi-dashboard
 name: ai7eam-dev/dsh-bi-dashboard
 category: ui

@@ -40,8 +40,8 @@ export const SKILL_CONTENT = `# 数据看板（BI dashboard）
 - 单个数（总量/最新值）→ \`kpi\`；想看最近走势就给 \`query.trend\`（环比 + sparkline）
 - 明细、或维度基数 > 50 → \`table\`
 - 两个分类维度交叉看一个指标 → \`pivot\`（行 × 列 × 单指标，自带行列合计）
-- 流程阶段转化 → \`funnel\`（1 维 1 指标，按值从大到小）
-- 单值对标目标/区间（完成率、健康度）→ \`gauge\`（0 维 1 指标，\`min\`/\`max\`/\`thresholds\` 分段）
+- 流程阶段转化 → \`funnel\`（1 维 1 指标，按值从大到小，自动标注逐级转化率）
+- 单值对标目标/区间（完成率、健康度）→ \`gauge\`（0 维 1 指标，\`min\`/\`max\`/\`thresholds\` 分段；给 \`target\` 会显示目标与差距）
 - 占比但类别较多、想看体量 → \`treemap\`（1 维 1 指标，单层，比饼图能放更多类）
 - 多个指标在多个类别上对比（评分卡）→ \`radar\`（1 维 + 1–3 指标；量纲差异大就拆卡）
 - 需要解释口径/结论 → \`markdown\` 卡
@@ -86,7 +86,7 @@ export const SKILL_CONTENT = `# 数据看板（BI dashboard）
 
 **KPI 趋势**：单个数 + 最近走势 → \`kpi\` 加 \`query.trend: true\` 或 \`{ field, bucket, points }\`；需要时间列，趋势跟随筛选/控件一起重算，环比是最后两个时间桶。
 
-**数值格式与导出**：百分比/带符号 → \`valueFormat: '+0.00%'\`，千分位整数 → \`'comma'\`，一位小数 → \`'0.0'\`；只管显示，表格逐列 \`cellStyle.format\` 优先。用户要转发/存档时，图用卡片悬停出现的 PNG、表格/透视表用 CSV（都在浏览器端，别承诺 PDF/XLSX）；点行/点图跳详情页用 \`actions[].openUrl\`（\`{{占位符}}\` 全部替换成同一个点击值，协议只允许 http(s)、mailto、/ 开头），既要跳转又要联动就同时给 \`set.dashboardFilter\`。全屏是面板右上角按钮，不用配置。
+**数值格式与单位**：整张卡同一种量纲 → \`query.valueFormat\`（百分比/带符号 \`'+0.00%'\`、千分位 \`'comma'\`、一位小数 \`'0.0'\`）；一张卡里混了不同量纲（价格 + 涨跌幅、人数 + 金额）时，把显示信息写到**指标对象**上：\`metrics: [{ field: 'price', agg: 'avg', label: '收盘价', format: '0.00', unit: '元' }, { field: 'chg', agg: 'avg', label: '日涨跌', format: '+0.00%' }]\`。优先级：列配置 \`cellStyle.format\` > 指标 \`format\` > 卡片 \`valueFormat\`；\`unit\` 只在表头/KPI 标签/图例出现一次，数值本身不带单位。用户要转发/存档时，图用卡片悬停出现的 PNG、表格/透视表用 CSV（都在浏览器端，别承诺 PDF/XLSX）；点行/点图跳详情页用 \`actions[].openUrl\`（\`{{占位符}}\` 全部替换成同一个点击值，协议只允许 http(s)、mailto、/ 开头），既要跳转又要联动就同时给 \`set.dashboardFilter\`。全屏是面板右上角按钮，不用配置。
 
 ## 四、写采集脚本（kind: script）
 

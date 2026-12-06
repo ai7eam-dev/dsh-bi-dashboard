@@ -30,6 +30,45 @@ export function resolveColor(token, theme) {
   return undefined
 }
 
+/** White or ink text for a filled shape, chosen by the fill's luminance. */
+export function readableOn(color, theme) {
+  const rgb = toRgb(color)
+  if (rgb === undefined) return '#ffffff'
+  const fill = relativeLuminance(rgb)
+  const inkColor = theme?.text ?? '#0f1115'
+  const ink = relativeLuminance(toRgb(inkColor) ?? [15, 17, 21])
+  // Compare both candidates instead of thresholding: a mid-tone fill like
+  // #e8684a looks "dark enough for white" by threshold but black wins 6.5:1.
+  const whiteContrast = 1.05 / (fill + 0.05)
+  const inkContrast = (Math.max(fill, ink) + 0.05) / (Math.min(fill, ink) + 0.05)
+  return inkContrast >= whiteContrast ? inkColor : '#ffffff'
+}
+
+function relativeLuminance(rgb) {
+  const [r, g, b] = rgb.map((value) => {
+    const channel = value / 255
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function toRgb(color) {
+  if (typeof color !== 'string') return undefined
+  const value = color.trim()
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value)
+  if (hex !== null) {
+    let body = hex[1]
+    if (body.length === 3) body = body.split('').map((char) => char + char).join('')
+    return [parseInt(body.slice(0, 2), 16), parseInt(body.slice(2, 4), 16), parseInt(body.slice(4, 6), 16)]
+  }
+  const rgb = /^rgba?\(([^)]+)\)$/i.exec(value)
+  if (rgb !== null) {
+    const parts = rgb[1].split(',').map((part) => Number(part.trim()))
+    if (parts.length >= 3 && parts.slice(0, 3).every((part) => Number.isFinite(part))) return parts.slice(0, 3)
+  }
+  return undefined
+}
+
 /** Turn a hex/rgb colour into rgba() with an alpha, for bands and chips. */
 export function withAlpha(color, alpha) {
   if (typeof color !== 'string') return color

@@ -37,9 +37,10 @@ src/
     pivot.jsx         透视表渲染（双维度 × 单指标 × 行列合计）
     dynamic.js        纯函数：颜色、数字格式、阈值匹配、字段别名、模板、sparkline 点
     markdown.jsx      动态说明卡（{{绑定}} + 轻量行内格式）
-    theme.js          --dsw-alias-* 主题 token 桥接
+    theme.js          --dsw-alias-* 主题 token 桥接 + 图表调色板/语义色
+    date.js           日历数学（纯函数：ISO 解析、月视图 42 格），给自绘日期控件用
     locales.js        zh/en 文案，优先宿主 locale 服务
-    styles.js         全部 CSS（bid- 前缀）
+    styles.js         全部 CSS（bid- 前缀）；顶部是设计 token 层（间距/圆角/字阶/语义色/高程）
 ```
 
 ## 关键决策
@@ -174,6 +175,83 @@ v0.3 加的 funnel / gauge / treemap / radar 都走「一种图型一个 option 
 - 协议白名单在写入时收口一次、渲染时不再拼 HTML（URL 只进 `window.open`），即使 `state.json` 被手改也不会执行脚本；
 - 需要「跳转 + 联动」时同一个 action 可以既写 `set.dashboardFilter` 又给 `openUrl`，先联动再开新页。
 
+### 18. 视觉规范：借鉴 Ant Design / 飞书的规则，不引入它们的组件库
+
+面板的视觉由 `client/styles.js` 顶部的一层 token 决定。这一节记录为什么这么做、规则从哪来、以及哪些东西**没有**引入。
+
+**判断**：看板需要的不是 antd 的组件，而是 antd / 飞书后台那套**规则**——间距节奏、窄字阶、中性色分层、描边优先于阴影、数字对齐、状态色语义、克制的动效。这些用 CSS 变量就能落地，代价接近 0；而引入组件库本体要付出：
+
+| | 引入 antd 组件库 | 只借鉴 token + 规则（当前做法） |
+|---|---|---|
+| 体积 | antd 5.29 全量约 **452KB gzip**，另有 49 个运行时依赖 | 0，仅 CSS 变量与几十行 TS |
+| 主题 | antd 的 CSS-in-JS 默认注入带 hashId 的样式，要用 `StyleProvider hashPriority="low"` 或 cssVar 才能与宿主 token 对齐 | 直接读宿主的 `--dsw-alias-*`，天生同色 |
+| React | v5 面向 16–18，React 19 还要额外补丁包 | 与宿主 React 版本无关 |
+| 一致性 | 面板会出现两套设计语言（宿主外壳 + antd） | 只有一套：宿主是唯一的颜色来源 |
+
+结论：**组件库不引入，规范照抄**。等哪天真的需要固定列 + 虚拟滚动 + 可排序的表头（antd Table 的核心价值），再按需引入 Table 并锁 5.29.x，而不是引入整个 antd。
+
+**规则来源**（数值核对自官方文档与包内 token）：Ant Design v5 的 seed/alias token（`colorPrimary #1677FF`、`borderRadius 6/8`、`controlHeight 32/24`、`colorFillAlter #FAFAFA`、`colorBorderSecondary #F0F0F0`、`boxShadowTertiary`、`motionDurationMid 0.2s`；Table 表头 `#FAFAFA`、无阴影、只留横线、行 hover `#FAFAFA`、三档行高 54/46/38；Segmented 轨道 `#F5F5F5` + 选中白底投影；Tabs ink bar 2px）与飞书设计规范（主色 `#1456F0`、文字 `#1F2329/#646A73/#8F959E/#BBBFC4`、分隔 `#1F2329 15%`、圆角 4/6/8/10、字阶 12/14/16/20/24/30、字重只用 400/500/600、"面积越大圆角越大"、"同层用描边、跨层才用投影"、数值同有效位右对齐）。
+
+**落地方式**：`.bid-root` 上的一个 token 块，颜色全部指向宿主变量，几何量按 4px 节奏固定；下面的规则不再出现十六进制色值。
+
+```css
+/* 间距 / 圆角 / 字号：4px 基数，圆角四档（越小越贴边） */
+--bid-space-1..5: 4/8/12/16/24px
+--bid-radius-xs/sm/md/lg: 4/6/8/10px
+--bid-fs-10..16: 10/11/12/13/14/16px
+/* 颜色：宿主 token 优先，缺省值只用于脱离宿主渲染（harness） */
+--bid-label-1..4: --dsw-alias-label-primary / secondary / tertiary / quaternary
+--bid-border / border-control / border-weak: border-l2 / l3 / l1
+--bid-bg / canvas: bg-layer-1 / bg-layer-1 混 2.5% 文字色（暗色下混黑）
+--bid-fill-1/2, head: 文字色 4% / 7% / 3% —— 用 color-mix，亮暗自动正确
+--bid-accent: --dsw-alias-state-business-primary
+--bid-up/down/warn/danger: success / error / warn / error 语义 token
+/* 高程：只有两级卡片阴影，暗色下退化为描边 */
+--bid-shadow-1/2/3, --bid-focus
+```
+
+几个用 `color-mix` 而不是再定义一套暗色 token 的原因：宿主的暗色值可以通过 `label-primary`（近白）自然推出"白色的 4%"，与宿主自己的 "白色 6%" 边框同一思路；语义文字色混一点前景色后，在白底和 `#232324` 上都够对比度，不必维护两套。
+
+**已落地的具体规则**：
+
+1. **页面分层**：工具条（header / meta / 筛选）保持纯背景色，卡片区铺一层 2.5% 的"画布"色，卡片浮在上面。这就是 antd `colorBgLayout` + `colorBgContainer` 的关系，也是"页面背景与卡片要有足够对比"的飞书原则。
+2. **卡片**：10px 圆角、1px `border-l1` 描边、一级极轻阴影；hover 只加一档阴影、不位移；内边距 12/16。不做"卡片套卡片"的投影。
+3. **表格**：表头 `fill 3%`（等价 antd `#FAFAFA`）且是不透明底色（sticky 要遮住滚动内容）、行只留横线、行 hover 用同一层 4% 填充、数字列右对齐 + `tabular-nums`、合计行吸底。
+4. **控件**：按钮/下拉/输入框高度 26px、6px 圆角、**描边用 `border-l3`（控件要看得见）**，分隔线/卡片边仍用 `l1`；Segmented 控件选中项白底 + `shadow-1`；所有可聚焦元素有 `box-shadow: var(--bid-focus)` 的 2px 焦点环。
+5. **字阶只有 6 档**：10（角标）/11（轴、元信息）/12（表格、正文辅助）/13（正文、卡片标题）/14（暂无）/16（空状态标题）/30（KPI）。没有 12.5/11.5 这种半像素字号了。
+6. **图表**（`presets.js`）：调色板换成 AntV 的八色轮换、首位取宿主业务蓝；**只有 `area` 才填充，线图不再带半透明面积**（多指标线图叠三层面会把图糊成一团，这是改版前最大的视觉问题）；网格线从虚线改实线发丝线；坐标轴去掉轴线、坐标标签 11px 降低一档；柱状图 24px 上限 + 3px 顶圆角 + 基线；tooltip 变成 8px 圆角 + 阴影的浮层；热力图去掉单元格描边（白 1px 网格像 Excel），也不给圆角（四角会在四格交界处漏出菱形底色）；漏斗/树图的标签按填充色亮度自动选黑/白。
+7. **状态色语义固定**：涨/跌/警告/危险只从 `state-success/warn/error` 来，不再散落 `#16a34a`、`#b45309`。
+8. **动效克制**：只有 160ms 的 hover/展开过渡；`prefers-reduced-motion` 下全部关闭。
+
+改版前后（同一块看板、同一份数据）：
+
+![改版前后](images/panel-before-after.png)
+
+**踩过的坑**：把宿主 `body` 的 `font-family`（含 `"Segoe UI"` 这类带引号的族名）直接塞进 ECharts `textStyle.fontFamily`，SVG renderer 会把它原样写进属性，导致导出 PNG 时 SVG 不是合法 XML、`<img>` 静默 onerror。现在 `theme.js` 会把引号剥掉再交给 ECharts，`npm run e2e` 的 "PNG download is a real PNG" 就是这条的回归。
+
+### 19. 信息设计：日期控件、转化率、目标与数字单位
+
+视觉统一之后，剩下三件"看起来像 BI 但不像专业 BI"的事。这一节记录它们怎么做的、边界在哪。
+
+**自绘日期控件**。原生 `<input type="date">` 自带浏览器语言、原生日历图标、28px 高度和默认焦点环，混在自绘的 chip/select 里一眼就是"没做完"。现在 `Panel.jsx` 的 `DateField` 自己画：26px 高、6px 圆角、和 select 同一套描边/焦点环，弹出 42 格月视图（周一起始）、今天有描边、选中填强调色、底部「今天 / 清除」。日历数学抽到 `client/date.js`（纯函数，5 个用例覆盖 ISO 往返、月视图起点、周日/周一索引、加月不溢出），交互仍然只有点击：不做键盘方向键、不做年份下拉——那些是完整日期组件的活，等真有需求再抽。
+
+**漏斗的转化率**。只画阶段名和色块是装饰；现在每级标签两行：`阶段  数值` + `转化 x%`（相对上一级，第一级 100.0%），数值走指标 `format`；`minSize: '16%'` 保证最小一级还能放下标签。转化率在浏览器里算（数据本来就够），不改查询契约。
+
+**仪表盘的目标与差距**。新增 `query.target`：量程仍由 `min/max` 定义，`target` 只回答"对标多少"。设置后大数字下方多一行「目标 X · 差距 Y」（用同一个指标格式和单位），不设就不出现——不给 `target` 时不猜、不拿 `max` 冒充目标。
+
+**指标级数字格式**。`query.valueFormat` 只能整卡一个格式，但一张 KPI 卡经常同时有价格（102.46）和涨跌幅（1.33）：统一成百分比会把价格乘 100，统一成小数又丢了百分号。现在 `metrics` 的每个对象可以带 `label` / `format` / `unit`：
+
+```jsonc
+"metrics": [
+  { "field": "price", "agg": "avg", "label": "均价", "format": "0.00", "unit": "元" },
+  { "field": "chg",   "agg": "avg", "label": "日涨跌", "format": "+0.00%" }
+]
+```
+
+优先级：**列配置 `cellStyle.format` > 指标 `format` > 卡片 `valueFormat`**。`unit` 只在表头/KPI 标签/图例出现一次（「收入（元）」），数值本身不带单位，tooltip / 漏斗 / 树图方块上跟在数字后面。展示信息由 `view.js` 放进 `data.columns`（`{ name, kind: 'metric', label, format, unit }`），浏览器端 `presets.js` 的 `metricMeta` / `metricDisplayLabel` 是唯一读取点——所以 KPI、表格、透视表、图表 tooltip、CSV 表头用的是同一份声明，不会各写各的。
+
+**没做的**：百分比不猜语义（`ret1d = 0.004` 到底是 0.4% 还是 0.004%，只有数据源知道，必须由 `format` 声明）；表头不做多级分组；日期控件不接管键盘输入。
+
 ## 数据模型
 
 ```ts
@@ -199,7 +277,7 @@ Card {
   group?: string,
 }
 Query {
-  dimensions[] (≤2), metrics[] (≤6), filter[] (≤10),
+  dimensions[] (≤2), metrics[] (≤6, {agg, field, label?, format?, unit?}), filter[] (≤10),
   timeBucket?, timeField?, sort?, limit (1..2000, default 200),
   downsample?: 'auto'|'lttb'|'minmax'|'none', points? (40..2000), hideTruncated?,
   stack?: true | 'percent',
@@ -214,7 +292,7 @@ Query {
   // 散点 / RRG
   labelField?, trailField?, sizeField?, quadrants?, xRange?, yRange?,
   // 热力图 / 仪表盘
-  colorScale?, min?, max?, showLabel?, thresholds?,
+  colorScale?, min?, max?, target?, showLabel?, thresholds?,
 }
 DashboardFilter {
   id, field, type:'select'|'multi'|'date'|'date-range',

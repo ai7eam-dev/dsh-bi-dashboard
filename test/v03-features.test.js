@@ -780,11 +780,12 @@ test('the funnel preset sorts stages by their measure', () => {
   const option = buildOption(chartCard('funnel', ['stage'], ['sum_users'], rows), theme)
   assert.equal(option.series.length, 1)
   assert.equal(option.series[0].type, 'funnel')
-  assert.deepEqual(option.series[0].data, [
+  assert.deepEqual(option.series[0].data.map(({ name, value }) => ({ name, value })), [
     { name: '曝光', value: 100 },
     { name: '点击', value: 60 },
     { name: '下单', value: 10 },
   ], 'stages are ordered from the widest to the narrowest')
+  assert.ok(option.series[0].data.every((entry) => typeof entry.label?.color === 'string'), 'each band picks an ink or white label')
   assert.equal(option.series[0].sort, 'descending')
   assert.equal(option.grid, undefined, 'a funnel has no cartesian grid')
   assert.equal(option.tooltip.trigger, 'item')
@@ -833,10 +834,11 @@ test('the treemap preset keeps only positive tile values', () => {
   ]
   const option = buildOption(chartCard('treemap', ['sector'], ['sum_cap'], rows), theme)
   assert.equal(option.series[0].type, 'treemap')
-  assert.deepEqual(option.series[0].data, [
+  assert.deepEqual(option.series[0].data.map(({ name, value }) => ({ name, value })), [
     { name: 'a', value: 10 },
     { name: 'd', value: 3 },
   ], 'zero and negative areas cannot be drawn, numeric strings are parsed')
+  assert.ok(option.series[0].data.every((entry) => typeof entry.label?.color === 'string'), 'each tile picks an ink or white label')
   assert.equal(option.tooltip.trigger, 'item')
   assert.equal(option.grid, undefined)
 })
@@ -876,4 +878,103 @@ test('query.valueFormat rewires the ECharts tooltip value formatter', () => {
 
   const funnel = buildOption(chartCard('funnel', ['stage'], ['sum_users'], [{ stage: '曝光', sum_users: 0.5 }], { valueFormat: '+0.00%' }), theme)
   assert.equal(funnel.tooltip.formatter({ marker: '·', name: '曝光', value: 0.5 }), '·曝光  +50.00%', 'custom tooltips reuse the same formatter')
+})
+// ---------------------------------------------------------------------------
+// v0.5: metric presentation (label / format / unit), gauge target, funnel
+// conversion. The host carries presentation on data.columns, in metric order.
+// ---------------------------------------------------------------------------
+
+test('metric label/format/unit and a gauge target survive normalisation into the panel', async () => {
+  const { root, tools } = await harness()
+  const created = await createBoard(root, tools, {
+    title: 'presentation',
+    csv: 'channel,price,chg\nweb,1.5,0.12\napp,2.5,-0.03\n',
+    cards: [
+      {
+        title: 'kpi mixed units',
+        viz: 'kpi',
+        query: {
+          metrics: [
+            { field: 'price', agg: 'avg', label: '均价', format: '0.00', unit: '元' },
+            { field: 'chg', agg: 'avg', label: '涨跌', format: '+0.00%' },
+          ],
+        },
+      },
+      {
+        title: '完成度',
+        viz: 'gauge',
+        query: {
+          metrics: [{ field: 'price', agg: 'avg', label: '完成率', format: '0.0', unit: '%' }],
+          min: 0,
+          max: 100,
+          target: 90,
+        },
+      },
+    ],
+  })
+  assert.equal(created.ok, true, JSON.stringify(created.error ?? created.warnings))
+
+  const stored = new Map((await storedCards(root)).map((card) => [card.title, card]))
+  const kpiQuery = stored.get('kpi mixed units').query
+  assert.deepEqual(kpiQuery.metrics.map((metric) => ({ label: metric.label, format: metric.format, unit: metric.unit })), [
+    { label: '均价', format: '0.00', unit: '元' },
+    { label: '涨跌', format: '+0.00%', unit: undefined },
+  ], 'per-metric presentation is persisted, not dropped by the normalizer')
+  assert.equal(stored.get('完成度').query.target, 90, 'query.target persists for the gauge')
+
+  const store = await openStore(root)
+  const view = await buildView(store)
+  const kpi = cardOf(view, 'kpi mixed units')
+  const metricColumns = kpi.data.columns.filter((column) => column.kind === 'metric')
+  assert.deepEqual(metricColumns.map((column) => ({ label: column.label, format: column.format, unit: column.unit })), [
+    { label: '均价', format: '0.00', unit: '元' },
+    { label: '涨跌', format: '+0.00%', unit: undefined },
+  ], 'the panel receives the presentation on data.columns')
+  assert.equal(cardOf(view, '完成度').query.target, 90)
+})
+
+test('the gauge preset prints the target and the gap below the value', () => {
+  const card = {
+    viz: 'gauge',
+    layout: { w: 4, h: 4 },
+    query: { min: 0, max: 100, target: 90, valueFormat: '0.0' },
+    data: {
+      dimensions: [],
+      metrics: ['avg_rate'],
+      rows: [{ avg_rate: 75 }],
+      columns: [{ name: 'avg_rate', kind: 'metric', label: '完成率', format: '0.0', unit: '%' }],
+    },
+  }
+  const option = buildOption(card, theme)
+  const gauge = option.series[0]
+  assert.equal(gauge.detail.formatter(75), '75.0%', 'the metric format + unit beat the card valueFormat')
+  assert.ok(Array.isArray(option.graphic), 'a target adds a graphic line')
+  assert.equal(option.graphic[0].style.text, '目标 90.0% · 差距 15.0%')
+
+  const noTarget = buildOption({ ...card, query: { min: 0, max: 100 } }, theme)
+  assert.equal(noTarget.graphic, undefined, 'without a target the gauge stays a single number')
+})
+
+test('the funnel preset labels each stage with its value and step conversion', () => {
+  const card = {
+    viz: 'funnel',
+    layout: { w: 6, h: 4 },
+    query: {},
+    data: {
+      dimensions: ['stage'],
+      metrics: ['sum_users'],
+      rows: [
+        { stage: '下单', sum_users: 10 },
+        { stage: '曝光', sum_users: 100 },
+        { stage: '点击', sum_users: 60 },
+      ],
+      columns: [{ name: 'sum_users', kind: 'metric', format: 'comma' }],
+    },
+  }
+  const option = buildOption(card, theme)
+  const stages = option.series[0].data
+  assert.equal(stages[0].label.formatter(), '曝光  100\n转化 100.0%')
+  assert.equal(stages[1].label.formatter(), '点击  60\n转化 60.0%')
+  assert.equal(stages[2].label.formatter(), '下单  10\n转化 16.7%', 'conversion is measured against the previous stage')
+  assert.equal(option.series[0].minSize, '16%', 'the smallest stage stays readable')
 })

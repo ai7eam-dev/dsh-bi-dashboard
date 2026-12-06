@@ -114,6 +114,11 @@ function normalizeQuery(raw, { viz, notes = [] } = {}) {
     return {
       agg,
       ...(metric?.field === undefined || metric?.field === null ? {} : { field: String(metric.field).slice(0, 120) }),
+      // Presentation lives on the metric so a card can mix units ("price" vs
+      // "chg %") without one global valueFormat forcing both to the same scale.
+      ...(typeof metric?.label === 'string' && metric.label.trim() !== '' ? { label: metric.label.trim().slice(0, 40) } : {}),
+      ...(typeof metric?.format === 'string' && metric.format.trim() !== '' ? { format: metric.format.trim().slice(0, 24) } : {}),
+      ...(typeof metric?.unit === 'string' && metric.unit.trim() !== '' ? { unit: metric.unit.trim().slice(0, 16) } : {}),
     }
   })
   const rawFilters = asArray(query.filter)
@@ -153,6 +158,8 @@ function normalizeQuery(raw, { viz, notes = [] } = {}) {
   if (typeof query.valueFormat === 'string') out.valueFormat = query.valueFormat.slice(0, 24)
   if (query.min !== undefined) { const min = num(query.min, -1e15, 1e15); if (min !== undefined) out.min = min }
   if (query.max !== undefined) { const max = num(query.max, -1e15, 1e15); if (max !== undefined) out.max = max }
+  // gauge: the value the dial is measured against, so the card can print the gap
+  if (query.target !== undefined) { const target = num(query.target, -1e15, 1e15); if (target !== undefined) out.target = target }
   if (Array.isArray(query.thresholds)) {
     const thresholds = []
     for (const entry of query.thresholds.slice(0, 8)) {

@@ -31,7 +31,12 @@ git add -A && git commit -m "release: v0.3.0"
 git tag v0.3.0 && git push origin main --tags
 ```
 
-CI 会：校验 tag 与 `package.json` 版本一致 → 校验 `lib/client.js` 不是过期产物 → 跑全部测试（当前 120 个）→ `npm stage publish`。
+发版前顺手确认两件和市场有关的事（`npm test` 会守住第二条）：
+
+- `icon` 仍是 GitHub 托管的位图（SVG 不被市场接受）；
+- 根目录 `screenshots.json` 是 **1–8** 张相对路径的 png/jpg/webp——超过 8 张时市场会整组丢弃，卡片变成没有截图（v0.4.0 就踩过：当时列了 9 张，于是详情页一直空着）。更新截图后不用改市场条目，下一次夜间构建会从本仓库自动抓取。
+
+CI 会：校验 tag 与 `package.json` 版本一致 → 校验 `lib/client.js` 不是过期产物 → 跑全部测试 → `npm stage publish`。
 
 ## 批准
 

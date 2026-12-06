@@ -295,16 +295,30 @@ try {
   const multiRequest = [...(await requestBodies())].reverse().find((entry) => entry.url.includes('/state'))
   check(JSON.stringify(multiRequest?.body?.filters ?? {}).includes('阶段'), 'ops: multi-select value travels in the request', JSON.stringify(multiRequest?.body?.filters))
 
-  // date-range widget
-  const ranged = await evaluate(`(() => {
-    const inputs = [...document.querySelectorAll('.bid-widget-range input')];
-    if (inputs.length < 2) return false;
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-    setter.call(inputs[0], '2026-11-20');
-    inputs[0].dispatchEvent(new Event('input', { bubbles: true }));
-    setter.call(inputs[1], '2026-11-27');
-    inputs[1].dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
+  // date-range widget: drive the self-drawn calendar the way a user would.
+  const ranged = await evaluate(`(async () => {
+    const pick = async (index, iso) => {
+      const button = [...document.querySelectorAll('.bid-widget-range .bid-date-btn')][index];
+      if (button === undefined) return false;
+      button.click();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      for (let step = 0; step < 30; step += 1) {
+        const cell = document.querySelector('.bid-date-pop [data-iso="' + iso + '"]');
+        if (cell !== null) {
+          cell.click();
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          return document.querySelector('.bid-date-pop') === null;
+        }
+        const previous = document.querySelector('.bid-date-pop [data-nav="prev"]');
+        if (previous === null) return false;
+        previous.click();
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      return false;
+    };
+    const from = await pick(0, '2026-11-20');
+    const to = await pick(1, '2026-11-27');
+    return from && to;
   })()`)
   check(ranged, 'ops: date-range widget accepts values')
   await sleep(500)

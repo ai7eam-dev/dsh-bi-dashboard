@@ -4,7 +4,7 @@
 import React, { useMemo } from 'react'
 import { formatNumber } from './theme.js'
 import { asNumber, formatCellValue } from './dynamic.js'
-import { metricLabel } from './presets.js'
+import { metricDisplayLabel, metricMeta } from './presets.js'
 
 export function PivotView({ data, card, theme, t }) {
   const query = card.query ?? {}
@@ -48,7 +48,9 @@ export function PivotView({ data, card, theme, t }) {
   if (layout === null) {
     return <div className="bid-empty">{t('card.empty')}</div>
   }
-  const format = query.valueFormat
+  const meta = metricMeta(data, 0)
+  const format = meta.format ?? query.valueFormat
+  const metricName = metricDisplayLabel(metric, data, 0, theme.locale)
   const showTotals = query.totals !== false
   const formatValue = (value) => {
     if (value === null || value === undefined) return '—'
@@ -96,7 +98,7 @@ export function PivotView({ data, card, theme, t }) {
         )}
       </table>
       <div className="bid-table-note">
-        {metricLabel(metric, theme.locale)} · {layout.rows.length} 行 × {layout.columns.length} 列
+        {metricName} · {layout.rows.length} 行 × {layout.columns.length} 列
       </div>
     </div>
   )

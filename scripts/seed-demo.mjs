@@ -498,9 +498,8 @@ await seed('示例：运营漏斗', {
       layout: { w: 5, h: 6 },
       query: {
         dimensions: ['阶段'],
-        metrics: [{ field: '用户数', agg: 'sum' }],
+        metrics: [{ field: '用户数', agg: 'sum', label: '用户数', format: 'comma' }],
         filter: [OPS_CHANNEL, OPS_STAGE, OPS_RANGE],
-        valueFormat: 'comma',
       },
     },
     {
@@ -509,10 +508,10 @@ await seed('示例：运营漏斗', {
       group: '① 漏斗与目标',
       layout: { w: 3, h: 6 },
       query: {
-        metrics: [{ field: '完成度', agg: 'avg' }],
+        metrics: [{ field: '完成度', agg: 'avg', label: '完成度', format: '0.0', unit: '%' }],
         filter: [OPS_CHANNEL, OPS_LATEST],
         max: 120,
-        valueFormat: '0.0',
+        target: 100,
         thresholds: [{ value: 60, color: 'red' }, { value: 90, color: 'warning' }, { value: 105, color: 'green' }],
       },
     },
@@ -522,9 +521,8 @@ await seed('示例：运营漏斗', {
       group: '① 漏斗与目标',
       layout: { w: 4, h: 6 },
       query: {
-        metrics: [{ field: '收入', agg: 'sum' }],
+        metrics: [{ field: '收入', agg: 'sum', label: '收入', format: 'comma', unit: '元' }],
         trend: { field: '日期', bucket: 'day', points: 30 },
-        valueFormat: 'comma',
         filter: [OPS_CHANNEL, OPS_RANGE],
       },
     },
@@ -535,9 +533,8 @@ await seed('示例：运营漏斗', {
       layout: { w: 6, h: 5 },
       query: {
         dimensions: ['渠道', '阶段'],
-        metrics: [{ field: '用户数', agg: 'sum' }],
+        metrics: [{ field: '用户数', agg: 'sum', label: '用户数', format: 'comma', unit: '人' }],
         filter: [OPS_CHANNEL, OPS_STAGE, OPS_RANGE],
-        valueFormat: 'comma',
         limit: 500,
       },
     },
@@ -548,9 +545,8 @@ await seed('示例：运营漏斗', {
       layout: { w: 6, h: 5 },
       query: {
         dimensions: ['渠道'],
-        metrics: [{ field: '收入', agg: 'sum' }],
+        metrics: [{ field: '收入', agg: 'sum', label: '收入', format: 'comma', unit: '元' }],
         filter: [OPS_CHANNEL, OPS_RANGE],
-        valueFormat: 'comma',
       },
     },
     {
@@ -584,17 +580,13 @@ await seed('示例：运营漏斗', {
       query: {
         dimensions: ['渠道', '阶段'],
         metrics: [
-          { field: '用户数', agg: 'sum' },
-          { field: '收入', agg: 'sum' },
+          { field: '用户数', agg: 'sum', label: '用户数', format: 'comma', unit: '人' },
+          { field: '收入', agg: 'sum', label: '收入', format: 'comma', unit: '元' },
         ],
         filter: [OPS_CHANNEL, OPS_STAGE, OPS_RANGE],
         totals: true,
         rowNumbers: true,
         limit: 60,
-        cellStyle: {
-          收入: { format: 'comma', align: 'right' },
-          用户数: { format: 'comma', align: 'right' },
-        },
         sort: { metric: 'sum_users', direction: 'desc' },
       },
     },

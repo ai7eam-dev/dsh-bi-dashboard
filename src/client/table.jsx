@@ -9,7 +9,7 @@ import {
   aliasMap, asNumber, fillTemplate, formatCellValue, matchCondition,
   matchRowStyle, parseArrayCell, resolveColor, resolveName, signOf, sparklinePoints, withAlpha,
 } from './dynamic.js'
-import { metricLabel } from './presets.js'
+import { metricDisplayLabel, metricMeta } from './presets.js'
 
 const MAX_ROWS = 200
 const SPARK_WIDTH = 76
@@ -29,16 +29,20 @@ function defaultColumns(data, query, locale) {
       width: columnWidth[name],
       editable: editable.has(name),
     })),
-    ...metrics.map((key) => ({
-      key,
-      label: metricLabel(key, locale),
-      align: 'right',
-      type: 'number',
-      // Card-level valueFormat is the fallback for columns without their own.
-      format: query.valueFormat,
-      width: columnWidth[key],
-      editable: editable.has(key),
-    })),
+    ...metrics.map((key, index) => {
+      const meta = metricMeta(data, index)
+      return {
+        key,
+        // Per-metric label/unit first, then the aggregated field name.
+        label: metricDisplayLabel(key, data, index, locale),
+        align: 'right',
+        type: 'number',
+        // Per-metric format, then the card-level fallback.
+        format: meta.format ?? query.valueFormat,
+        width: columnWidth[key],
+        editable: editable.has(key),
+      }
+    }),
   ]
 }
 
@@ -52,14 +56,18 @@ function configuredColumns(data, query, locale, aliases) {
     const key = aliases.get(field) ?? field
     const synthetic = entry.template !== undefined && !aliases.has(field)
     const isMetric = metrics.includes(key)
+    const metricIndex = isMetric ? metrics.indexOf(key) : -1
+    const meta = metricIndex === -1 ? {} : metricMeta(data, metricIndex)
     return {
       key,
       field,
-      label: entry.label ?? (synthetic ? field : isMetric ? metricLabel(key, locale) : key),
+      label: entry.label ?? (synthetic ? field : isMetric ? metricDisplayLabel(key, data, metricIndex, locale) : key),
       align: entry.align ?? (isMetric ? 'right' : 'left'),
       type: entry.type ?? (isMetric ? 'number' : 'text'),
       width: entry.width ?? columnWidth[field] ?? columnWidth[key],
-      format: entry.format,
+      // cfg.format > metric.format > card valueFormat; the old code stopped at
+      // the column config, so configured tables ignored valueFormat entirely.
+      format: entry.format ?? meta.format ?? (isMetric ? query.valueFormat : undefined),
       template: entry.template,
       editable: entry.editable === true || editable.has(field) || editable.has(key),
       synthetic,

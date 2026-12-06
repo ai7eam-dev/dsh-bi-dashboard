@@ -9,7 +9,7 @@ import {
   ToolboxComponent, TooltipComponent, VisualMapComponent,
 } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
-import { buildOption, donutGeometry, metricLabel } from './presets.js'
+import { buildOption, donutGeometry, metricDisplayLabel, metricLabel, metricMeta } from './presets.js'
 import { formatNumber } from './theme.js'
 import { TableView } from './table.jsx'
 import { PivotView } from './pivot.jsx'
@@ -186,13 +186,16 @@ function DonutTotal({ card, data, theme }) {
   const geometry = donutGeometry(card.layout)
   const total = (data.rows ?? []).reduce((sum, row) => sum + (Number(row[data.metrics?.[0]]) || 0), 0)
   if (!Number.isFinite(total) || total === 0) return null
+  const meta = metricMeta(data, 0)
+  const format = meta.format ?? card?.query?.valueFormat
+  const text = format === undefined ? formatNumber(total, theme.locale) : formatCellValue(total, format, theme.locale)
   return (
     <div
       className="bid-donut-total"
       style={{ left: geometry.center[0], top: geometry.center[1] }}
       aria-hidden="true"
     >
-      {formatNumber(total, theme.locale)}
+      {text}
     </div>
   )
 }
@@ -201,17 +204,20 @@ function KpiView({ data, card, theme }) {
   const query = card?.query ?? {}
   const metrics = data.metrics ?? []
   const row = (data.rows ?? [])[0] ?? {}
-  const format = query.valueFormat
   const trend = data.trend
-  const showNumber = (value) => (format === undefined ? formatNumber(value, theme.locale) : formatCellValue(value, format, theme.locale))
   // A colour rule keyed by the metric's label (or its aggregated key) colours the
   // big number itself: "sign" = 涨绿跌红, any other string is a colour token.
   const colorMap = { ...(query.colorMap ?? {}), ...(card?.colorMap ?? {}) }
   return (
     <div className="bid-kpi">
       {metrics.map((metric, index) => {
-        const label = metricLabel(metric, theme.locale)
-        const valueColor = valueColorFor(colorMap[label] ?? colorMap[metric], row[metric], theme)
+        const meta = metricMeta(data, index)
+        const baseLabel = metricLabel(metric, theme.locale)
+        // The unit belongs in the label once; the number itself stays raw.
+        const label = metricDisplayLabel(metric, data, index, theme.locale)
+        const format = meta.format ?? query.valueFormat
+        const showNumber = (value) => (format === undefined ? formatNumber(value, theme.locale) : formatCellValue(value, format, theme.locale))
+        const valueColor = valueColorFor(colorMap[baseLabel] ?? colorMap[metric], row[metric], theme)
         const series = trend?.series?.find((entry) => entry.key === metric) ?? trend?.series?.[index]
         const values = (series?.values ?? []).filter((value) => typeof value === 'number')
         const last = values.length > 0 ? values[values.length - 1] : undefined
@@ -334,7 +340,12 @@ function downloadCSV(card, data, locale) {
         ...(data.dimensions ?? []).map((name) => ({ name, kind: 'dimension' })),
         ...(data.metrics ?? []).map((name) => ({ name, kind: 'metric' })),
       ]
-  const header = columns.map((column) => (column.kind === 'metric' ? metricLabel(column.name, locale) : column.name))
+  // CSV headers carry the same label (and unit) the table shows on screen.
+  const header = columns.map((column) => {
+    if (column.kind !== 'metric') return column.name
+    const base = typeof column.label === 'string' && column.label !== '' ? column.label : metricLabel(column.name, locale)
+    return typeof column.unit === 'string' && column.unit !== '' ? `${base}（${column.unit}）` : base
+  })
   const lines = [header.map(csvCell).join(',')]
   for (const row of data.rows ?? []) lines.push(columns.map((column) => csvCell(row[column.name])).join(','))
   const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' })

@@ -29,8 +29,8 @@ agent 会：
 | `pie` / `donut` | 占比；类别 ≤ 5 / 4–8 |
 | `scatter` | 两个数值的关系；再给 `labelField`/`trailField`/`quadrants`/`xRange`/`yRange` 就是 RRG |
 | `heatmap` | 两个分类维度 + 一个数值的密度（如「日期 × 行业 × Rank」） |
-| `funnel` | 流程阶段转化（曝光→点击→下单）；第一个维度是阶段，按值从大到小画 |
-| `gauge` | 单指标对标目标/区间（完成率、健康度）；可用 `min`/`max`/`thresholds` 定制刻度与分段颜色 |
+| `funnel` | 流程阶段转化（曝光→点击→下单）；第一个维度是阶段，按值从大到小画，自动标注每级数值与转化率 |
+| `gauge` | 单指标对标目标/区间（完成率、健康度）；可用 `min`/`max`/`target`/`thresholds` 定制刻度、目标与分段颜色 |
 | `treemap` | 占比/体量：一个维度一枚方块，指标决定面积；适合类别略多、又要看整体构成的场景 |
 | `radar` | 多个指标在多个类别上的对比（渠道评分卡）；一个维度是轴，1–3 个指标是系列 |
 | `pivot` | 交叉表：行维度 × 列维度 × 一个指标，自带行/列/总计（Excel 透视表的轻量版） |
@@ -107,15 +107,14 @@ agent 会：
 
 ### 漏斗图（funnel）
 
-一个维度当阶段、一个指标当阶段大小，按值自动从大到小排序；tooltip 与标签都走 `valueFormat`：
+一个维度当阶段、一个指标当阶段大小，按值自动从大到小排序。每级标签显示「阶段 数值」和「转化 x%」（相对上一级，第一级固定 100.0%），最小一级有 16% 的高度保底；tooltip 与标签都走指标的 `format`/`unit`，没有就回退 `valueFormat`：
 
 ```jsonc
 {
   "viz": "funnel",
   "query": {
     "dimensions": ["阶段"],
-    "metrics": [{ "field": "用户数", "agg": "sum" }],
-    "valueFormat": "comma",
+    "metrics": [{ "field": "用户数", "agg": "sum", "label": "用户数", "format": "comma" }],
     "filter": [{ "field": "日期", "op": "between", "value": "$dashboardFilter.日期" }]
   }
 }
@@ -125,21 +124,21 @@ agent 会：
 
 ### 仪表盘（gauge）
 
-没有维度、只有一个指标。`min`/`max` 定义刻度范围（省略时 `min=0`、`max` 取数据最大值 ×1.2）；`thresholds` 按 `value` 从小到大给刻度环分段染色：每个阈值是它那一段的终点，最后一个阈值到 `max` 之间用主题强调色；完全不给 `thresholds` 时整条刻度环是中性边框色：
+没有维度、只有一个指标。`min`/`max` 定义刻度范围（省略时 `min=0`、`max` 取数据最大值 ×1.2）；`target` 是对标值，设置后大数字下方会多一行「目标 X · 差距 Y」（差距取绝对值，用同一个指标格式），不设就不显示；`thresholds` 按 `value` 从小到大给刻度环分段染色：每个阈值是它那一段的终点，最后一个阈值到 `max` 之间用主题强调色；完全不给 `thresholds` 时整条刻度环是中性边框色：
 
 ```jsonc
 {
   "viz": "gauge",
   "query": {
-    "metrics": [{ "field": "完成度", "agg": "avg" }],
+    "metrics": [{ "field": "完成度", "agg": "avg", "label": "完成度", "format": "0.0", "unit": "%" }],
     "min": 0,
     "max": 120,
+    "target": 100,
     "thresholds": [
       { "value": 60, "color": "red" },
       { "value": 90, "color": "warning" },
       { "value": 105, "color": "green" }
     ],
-    "valueFormat": "0.0",
     "filter": [{ "field": "日期", "op": "eq", "value": "2026-11-27" }]
   }
 }
@@ -207,16 +206,26 @@ agent 会：
 
 KPI 大数字本身也可以按规则着色：`query.colorMap` 里把指标名（或聚合后的指标键）映射成 `"sign"` / `"auto"` 时按正负使用主题的涨/跌色（默认涨绿跌红），映射成颜色 token 或十六进制时直接使用该颜色。例如 `"colorMap": { "1D%": "sign" }`。
 
-### 数值格式（valueFormat）
+### 数值格式与单位（metric.format / unit）
 
-`query.valueFormat` 统一改「显示」不改「计算」：`+0.00%`（乘 100、正数补 `+`、两位小数）、`0.0`（一位小数）、`comma`（整数千分位）、`1,234` 这类带分隔符的写法也支持。作用范围：
+格式只改「显示」不改「计算」：`+0.00%`（乘 100、正数补 `+`、两位小数）、`0.0`（一位小数）、`comma`（整数千分位）、`1,234` 这类带分隔符的写法也支持。字符串或无法解析成数字的值原样显示（`—` 表示空）。
 
-- `kpi` 的主数值（环比那行固定按百分比显示，不受它影响）；
-- 图表 tooltip（轴触发与 item 触发都走它）；
-- `pivot` 的单元格与合计；
-- `table` 自动生成的指标列（没有写 `columns` 时）以它作为默认格式；写了 `columns` 的列以列自己的 `format` 为准。
+显示信息可以写在**指标对象**上，也可以作为整卡的兜底：
 
-字符串或无法解析成数字的值原样显示（`—` 表示空）。
+```jsonc
+{
+  "metrics": [
+    { "field": "price", "agg": "avg", "label": "均价", "format": "0.00", "unit": "元" },
+    { "field": "chg",   "agg": "avg", "label": "日涨跌", "format": "+0.00%" }
+  ]
+}
+```
+
+- `label`：改用这个名字（仍用 `field` 参与聚合）；不写就用 `avg_price` 这类聚合键去掉前缀后的字段名。
+- `format`：优先级 **列配置 `cellStyle.format` > 指标 `format` > 卡片 `query.valueFormat`**。
+- `unit`：只出现一次——`kpi` 标签、`table`/`pivot` 表头、图例写成「收入（元）」；tooltip / 漏斗标签 / 树图方块上数值后面跟单位；`%` 直接贴数字（`75.0%`），其它单位加空格。同一张卡混了价格和涨跌幅时，就该用指标级 `format`，不要拿一个卡片级 `valueFormat` 强行统一。
+
+作用范围：`kpi` 主数值、图表 tooltip/坐标轴、漏斗/仪表盘/树图/环形图中心、`table` 自动列与配置列、`pivot` 单元格与合计、CSV 表头。
 
 ### 复合图（主图 + 副图）
 
@@ -421,7 +430,11 @@ KPI 大数字本身也可以按规则着色：`query.colorMap` 里把指标名�
 
 ### 看板级筛选控件（v0.3）
 
-声明一次、挂在看板顶部筛选条上，值由所有**声明了依赖**的卡片共享。写法是 `dashboard_create` / `dashboard_update` 的顶层 `filters`（不是卡片字段）：
+声明一次、挂在看板顶部筛选条上，值由所有**声明了依赖**的卡片共享。`date` / `date-range` 是自绘的月历控件（26px 高、与下拉同一套描边和焦点环，不依赖浏览器原生日期控件）：
+
+![日期筛选控件](images/panel-date-picker.png)
+
+写法是 `dashboard_create` / `dashboard_update` 的顶层 `filters`（不是卡片字段）：
 
 ```jsonc
 {
